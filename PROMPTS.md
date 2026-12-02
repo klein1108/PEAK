@@ -1688,3 +1688,47 @@ bool ResolvePlayerBoxCollisions(Player &player, float radius, float height)
     }
     return landed;
 }
+
+# PROMPT 8
+preciso fazer UI de vida igual ao do jogo peak no meu jogo.
+As unicas coisas que podem descer a vida maxima é a fome, peso e dano tomado.
+
+# RESPOSTA
+
+Fiz a UI de vida e estamina no estilo do PEAK, com a barra verde, as faixas listradas de peso, fome e dano à direita e a barra de estamina menor embaixo. Validei os shaders com glslangValidator e a sintaxe C++ com stubs de GL, mas não rodei no seu ambiente, então vale conferir o visual.
+
+Arquivos entregues:
+
+health.h: lógica da vida, sem OpenGL.
+hud_vida.h: desenho da UI, com shader próprio embutido. Ele não mexe no seu shader_fragment.glsl.
+main.cpp: sua cópia com a integração. São 7 pequenas inserções, e os fins de linha CRLF foram mantidos.
+
+Para usar, coloque os dois .h na pasta include/ junto do backpack.h.
+
+Como a vida funciona
+
+A barra inteira vale 100 pontos e a parte verde é 100 - (peso + fome + dano), então só essas três coisas reduzem a vida máxima.
+Peso: recalculado todo frame, com 4 pontos por kg, e só conta com a mochila equipada. Ajuste em pontosPorKg.
+Fome: sobe 0,15 ponto por segundo. Ajuste em taxaFome.
+Dano: acumula com vida.aplicarDano(x) e diminui com curarDano(x).
+As faixas aparecem na ordem peso, fome, dano, com o ícone em cima de cada uma. O ícone só aparece quando a faixa existe, e as faixas crescem e encolhem suavemente.
+vida.morto() fica verdadeiro quando a parte verde chega a zero. Ainda não ligue isso a nada, é só para você usar depois.
+
+Teclas de teste
+
+K: toma 10 de dano.
+L: cura 10 de dano.
+N: come, tirando 10 de fome.
+1 e G: os testes que você já tinha, a pedra na mochila e soltar a mochila, mostram a faixa de peso.
+
+A UI fica centralizada embaixo, escala com a altura da janela e as cores estão em HudVida (corVida, corPeso, corFome, corDano).
+
+Perguntas e observações:
+
+Eu fiz "dano tomado" reduzir direto a vida máxima, como você descreveu. No PEAK o dano tira da vida atual, e só o veneno é roxo e reduz o máximo. Se preferir esse modelo, é só separar vida atual e vida máxima no Health.
+No character.h a estamina só diminui ao correr e nunca regenera. Se isso não for intencional, falta uma regeneração em atualizarFisica.
+
+## Arquivos gerados
+- hud_vida.h
+- health.h
+- main.c

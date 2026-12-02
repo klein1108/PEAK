@@ -50,6 +50,8 @@
 #include "matrices.h"
 #include "backpack.h"
 #include "character.h"
+#include "health.h"
+#include "hud_vida.h"
 #include "camera.h"
 
 #define BOX 7
@@ -287,6 +289,10 @@ Player player;
 
 Backpack mochila;
 
+Health vida;
+
+HudVida hudVida;
+
 Camera camera;
 
 float tempoAnterior = (float)glfwGetTime();
@@ -434,6 +440,9 @@ int main(int argc, char *argv[])
     // Inicializamos o código para renderização de texto.
     TextRendering_Init();
 
+    // Inicializamos o HUD de vida/estamina (shader próprio, ver hud_vida.h).
+    hudVida.init();
+
     // Habilitamos o Z-buffer. Veja slides 104-116 do documento Aula_09_Projecoes.pdf.
     glEnable(GL_DEPTH_TEST);
 
@@ -471,6 +480,9 @@ int main(int argc, char *argv[])
         {
             player.iniciarQueda(); // cai mantendo o momento quando cair da borda do bloco
         }
+
+        // VIDA: o peso só conta enquanto a mochila está equipada.
+        vida.atualizar(deltaT, mochila.estado == Backpack::Estado::Equipped ? mochila.pesoItens() : 0.0f);
 
         // 3. CÂMERA
         camera.atualizar(player.posX, player.posY, player.posZ, g_CameraTheta, g_CameraPhi);
@@ -686,6 +698,9 @@ int main(int argc, char *argv[])
         // Imprimimos na tela informação sobre o número de quadros renderizados
         // por segundo (frames per second).
         TextRendering_ShowFramesPerSecond(window);
+
+        // HUD de vida + estamina (estilo PEAK)
+        hudVida.desenhar(window, vida, player.estamina, player.estaminaMaxima, deltaT);
 
         // O framebuffer onde OpenGL executa as operações de renderização não
         // é o mesmo que está sendo mostrado para o usuário, caso contrário
@@ -1885,6 +1900,14 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         if (r == AddingResult::NoSlots)
             printf("Mochila cheia!\n");
     }
+
+    // K / L / N: TESTE - toma 10 de dano / cura 10 de dano / come (-10 de fome)
+    if (key == GLFW_KEY_K && action == GLFW_PRESS)
+        vida.aplicarDano(10.0f);
+    if (key == GLFW_KEY_L && action == GLFW_PRESS)
+        vida.curarDano(10.0f);
+    if (key == GLFW_KEY_N && action == GLFW_PRESS)
+        vida.comer(10.0f);
 
     // 2: TESTE - tira o último item da mochila
     if (key == GLFW_KEY_2 && action == GLFW_PRESS && !mochila.itens.empty())
