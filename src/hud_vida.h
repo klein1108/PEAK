@@ -9,16 +9,9 @@
 
 #include "health.h"
 
-// HUD de vida + estamina no estilo PEAK.
-//
-// Usa um programa de GPU PRÓPRIO (shader embutido abaixo), então não mexe em
-// shader_vertex.glsl / shader_fragment.glsl. Tudo é desenhado em coordenadas
-// de pixel, sem texturas: barras com cantos arredondados, listras diagonais
-// nos trechos de penalidade e ícones feitos por função de distância (SDF).
 class HudVida
 {
 public:
-  // Cores (RGB 0..1)
   float corVida[3] = {0.66f, 0.92f, 0.10f};
   float corPeso[3] = {0.62f, 0.36f, 0.17f};
   float corFome[3] = {1.00f, 0.72f, 0.12f};
@@ -70,7 +63,7 @@ public:
   }
 
   // Chamar uma vez por frame, depois de desenhar a cena 3D.
-  void desenhar(GLFWwindow *window, const Health &h, float estamina, float estaminaMax, float deltaT)
+  void desenhar(GLFWwindow *window, const Health &h, float deltaT)
   {
     int fbw = 0, fbh = 0;
     glfwGetFramebufferSize(window, &fbw, &fbh);
@@ -84,14 +77,13 @@ public:
       dPeso = h.penalidadePeso;
       dFome = h.penalidadeFome;
       dDano = h.penalidadeDano;
-      dEst = (estaminaMax > 0.0f) ? estamina / estaminaMax : 0.0f;
+      dGasta = h.estaminaGasta;
       iniciado = true;
     }
     dPeso += (h.penalidadePeso - dPeso) * a;
     dFome += (h.penalidadeFome - dFome) * a;
     dDano += (h.penalidadeDano - dDano) * a;
-    float estAlvo = (estaminaMax > 0.0f) ? estamina / estaminaMax : 0.0f;
-    dEst += (estAlvo - dEst) * a;
+    dGasta += (h.estaminaGasta - dGasta) * a;
 
     // ---- salva estado do OpenGL ----
     GLboolean depth = glIsEnabled(GL_DEPTH_TEST);
@@ -115,15 +107,12 @@ public:
     const float raio = 14.0f * s;
     const float folga = 3.5f * s; // espaço entre a borda e o preenchimento
 
-    const float vidaW = 600.0f * s, vidaH = 40.0f * s;
-    const float estW = vidaW * 0.56f, estH = 30.0f * s;
-    const float iconeVida = 38.0f * s;
-    const float iconeEst = 30.0f * s;
+    // Barra no canto inferior ESQUERDO, menor (como no PEAK).
+    const float vidaW = 420.0f * s, vidaH = 26.0f * s;
+    const float iconeVida = 28.0f * s;
 
-    const float vidaX = (fbw - vidaW) * 0.5f;
-    const float estY = 34.0f * s;
-    const float vidaY = estY + estH + 16.0f * s;
-    const float estX = vidaX + vidaW * 0.14f;
+    const float vidaX = 48.0f * s;
+    const float vidaY = 48.0f * s;
 
     // ---- barra de vida ----
     desenharMoldura(vidaX, vidaY, vidaW, vidaH, borda, raio);
@@ -138,14 +127,18 @@ public:
     float wPeso = fw * (dPeso * esc / h.vidaBase);
     float wFome = fw * (dFome * esc / h.vidaBase);
     float wDano = fw * (dDano * esc / h.vidaBase);
-    float wVida = fw - wPeso - wFome - wDano;
+    // Estamina gasta = buraco vazio dentro da parte verde (entre o verde e as listras)
+    float wGasta = fw * (dGasta / h.vidaBase);
+    float wVerdeTotal = fw - wPeso - wFome - wDano; // verde + buraco
+    wGasta = std::fmax(0.0f, std::fmin(wGasta, wVerdeTotal));
+    float wVida = wVerdeTotal - wGasta;
 
     const float cinza[3] = {0.02f, 0.02f, 0.06f};
     float xAtual = fx;
 
     if (wVida > 0.5f)
       quad({fx, fy, wVida, fh}, 0, corVida, corVida, 0.0f, 2.0f * s, escuro(corVida, 0.35f), {fx, fy, fw, fh}, fr, 0.0f);
-    xAtual += wVida;
+    xAtual += wVida + wGasta;
 
     struct Faixa
     {
@@ -172,19 +165,6 @@ public:
       xAtual += f.w;
     }
 
-    // ---- barra de estamina ----
-    desenharMoldura(estX, estY, estW, estH, borda, raio * 0.85f);
-    {
-      const float ex = estX + folga, ey = estY + folga;
-      const float ew = estW - 2 * folga, eh = estH - 2 * folga;
-      float wEst = ew * std::fmax(0.0f, std::fmin(1.0f, dEst));
-      if (wEst > 0.5f)
-        quad({ex, ey, wEst, eh}, 0, corVida, corVida, 0.0f, 2.0f * s, escuro(corVida, 0.35f), {ex, ey, ew, eh}, (raio * 0.85f - folga), 0.0f);
-
-      // Raio (ícone de estamina) à esquerda da barra
-      quad({estX - iconeEst - 8.0f * s, estY + (estH - iconeEst) * 0.5f, iconeEst, iconeEst}, 13, corVida, corVida, 0.0f, 0.0f, cinza, {0, 0, 0, 0}, 0.0f, 0.0f);
-    }
-
     // ---- restaura estado ----
     glBindVertexArray(0);
     glUseProgram(progAnterior);
@@ -207,7 +187,7 @@ private:
         uBorder = -1, uBorderColor = -1, uClip = -1, uClipRadius = -1, uStripe = -1;
 
   bool iniciado = false;
-  float dPeso = 0, dFome = 0, dDano = 0, dEst = 0;
+  float dPeso = 0, dFome = 0, dDano = 0, dGasta = 0;
 
   // Devolve uma cor escurecida (usa buffer estático rotativo para poder
   // passar o resultado direto como argumento).

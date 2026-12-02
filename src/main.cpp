@@ -460,7 +460,7 @@ int main(int argc, char *argv[])
         float deltaT = tempoAtual - tempoAnterior;
         tempoAnterior = tempoAtual;
 
-        player.processaInput(window, g_CameraTheta, deltaT);
+        player.processaInput(window, g_CameraTheta, deltaT, vida);
         player.atualizarFisica(deltaT);
 
         TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
@@ -700,7 +700,7 @@ int main(int argc, char *argv[])
         TextRendering_ShowFramesPerSecond(window);
 
         // HUD de vida + estamina (estilo PEAK)
-        hudVida.desenhar(window, vida, player.estamina, player.estaminaMaxima, deltaT);
+        hudVida.desenhar(window, vida, deltaT);
 
         // O framebuffer onde OpenGL executa as operações de renderização não
         // é o mesmo que está sendo mostrado para o usuário, caso contrário

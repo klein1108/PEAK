@@ -4,17 +4,6 @@
 #include <algorithm>
 #include <cmath>
 
-// Sistema de vida no estilo PEAK.
-//
-// A barra inteira representa vidaBase (100 pontos). A parte VERDE é a vida
-// atual e é sempre o que sobra depois de descontar as três penalidades, que
-// são as ÚNICAS coisas que reduzem a vida máxima:
-//
-//   penalidadePeso -> peso dos itens carregados na mochila (recalculado todo frame)
-//   penalidadeFome -> cresce com o tempo; diminui ao comer
-//   penalidadeDano -> acumula ao tomar dano; diminui ao curar
-//
-// vida máxima efetiva = vidaBase - (peso + fome + dano)
 class Health
 {
 public:
@@ -27,13 +16,29 @@ public:
   float pontosPorKg = 4.0f; // cada kg carregado "come" 4 pontos da vida máxima
   float taxaFome = 0.15f;   // pontos de vida máxima perdidos por segundo
 
-  // Chamar uma vez por frame.
-  //   pesoCarregadoKG: peso que o jogador está carregando agora
-  //   (ex.: mochila.estado == Equipped ? mochila.pesoItens() : 0)
+  float estaminaGasta = 0.0f;
+
   void atualizar(float deltaT, float pesoCarregadoKG)
   {
     penalidadePeso = std::max(0.0f, pesoCarregadoKG) * pontosPorKg;
     penalidadeFome += taxaFome * deltaT;
+    limitar();
+  }
+
+  float estaminaDisponivel() const
+  {
+    return std::max(0.0f, vidaMaximaEfetiva() - estaminaGasta);
+  }
+
+  void gastarEstamina(float pontos)
+  {
+    estaminaGasta += std::max(0.0f, pontos);
+    limitar();
+  }
+
+  void recuperarEstamina(float pontos)
+  {
+    estaminaGasta -= std::max(0.0f, pontos);
     limitar();
   }
 
@@ -73,6 +78,7 @@ public:
     penalidadePeso = 0.0f;
     penalidadeFome = 0.0f;
     penalidadeDano = 0.0f;
+    estaminaGasta = 0.0f;
   }
 
 private:
@@ -81,6 +87,8 @@ private:
     penalidadePeso = std::fmax(0.0f, std::fmin(penalidadePeso, vidaBase));
     penalidadeFome = std::fmax(0.0f, std::fmin(penalidadeFome, vidaBase));
     penalidadeDano = std::fmax(0.0f, std::fmin(penalidadeDano, vidaBase));
+    // A estamina gasta nunca passa do que existe de vida verde.
+    estaminaGasta = std::fmax(0.0f, std::fmin(estaminaGasta, vidaMaximaEfetiva()));
   }
 };
 
