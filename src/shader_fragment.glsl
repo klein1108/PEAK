@@ -29,6 +29,7 @@ uniform mat4 projection;
 #define CHARACTER_HAT 6
 #define HAND 8
 #define BACKPACK 9
+#define APPLE 10
 
 uniform int object_id;
 
@@ -45,6 +46,7 @@ uniform sampler2D TextureImage1;
 uniform sampler2D TextureImage2;
 uniform sampler2D TextureImage3;
 uniform sampler2D TextureImage4;
+uniform sampler2D TextureImage5;
 
 // O valor de saída ("out") de um Fragment Shader é a cor final do fragmento.
 out vec4 color;
@@ -177,7 +179,11 @@ void main()
     } else if (object_id == HAND) {
          Kd0 = texture(TextureImage2, vec2(0.5, 0.5)).rgb;
     } else if (object_id == BACKPACK) {
-         Kd0 = material_kd;
+        Kd0 = material_kd;
+    } else if (object_id == APPLE) {
+        U = texcoords.x;
+        V = texcoords.y;
+        Kd0 = texture(TextureImage5, vec2(U, V)).rgb;
     }
 
     // Equação de Iluminação

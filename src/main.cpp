@@ -64,6 +64,7 @@
 #define CHARACTER_HAT 6
 #define HAND 8
 #define BACKPACK 9
+#define APPLE 10
 
 #define GROUND_DEFAULT_SX 200.0f
 #define GROUND_DEFAULT_SY 1.0f
@@ -394,6 +395,7 @@ int main(int argc, char *argv[])
     LoadTextureImage("../../data/BODY.png");         // TextureImage2
     LoadTextureImage("../../data/CLOTHES_MALE.png"); // TextureImage3
     LoadTextureImage("../../data/HEAD.png");         // TextureImage4
+    LoadTextureImage("../../data/apple_outer.png");  // TextureImage5
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
 
@@ -416,6 +418,11 @@ int main(int argc, char *argv[])
     ObjModel backpackmodel("../../data/backpack.obj");
     ComputeNormals(&backpackmodel);
     BuildTrianglesAndAddToVirtualScene(&backpackmodel);
+
+    // Adicionando objeto da maçã
+    ObjModel applemodel("../../data/apple.obj");
+    ComputeNormals(&applemodel);
+    BuildTrianglesAndAddToVirtualScene(&applemodel);
 
     // Posição inicial da mochila no chão (ajuste para ficar perto do spawn)
     mochila.colocarNoChao(glm::vec3(4.0f, 0.0f, 4.0f));
@@ -680,6 +687,15 @@ int main(int argc, char *argv[])
             }
         }
 
+        // Desenhando a maçã
+        glUniform1i(g_object_id_uniform, APPLE);
+        float escalaMaca = 50.0f;
+        glm::mat4 model_apple =
+            Matrix_Translate(2.0f, player.alturaChao, 2.0f) *
+            Matrix_Scale(escalaMaca, escalaMaca, escalaMaca);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_apple));
+        DrawVirtualObject("apple_whole");
+
         // HUD da mochila
         {
             float padHud = TextRendering_LineHeight(window);
@@ -885,6 +901,7 @@ void LoadShadersFromFiles()
     // ADICIONANDO TEXTURAS DO PERSOANGEM
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage3"), 3);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage4"), 4);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage5"), 5);
     glUseProgram(0);
 }
 
