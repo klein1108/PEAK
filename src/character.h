@@ -39,6 +39,10 @@ public:
   float impulsoX;
   float impulsoZ;
 
+  // Normal horizontal da superfície escalável em contato (aponta da superfície
+  // para o jogador). É preenchida pelo main.cpp (UpdatePlayerClimbState) a
+  // cada frame em que tocandoParede == true. O Player não sabe qual forma
+  // geométrica está sendo escalada: só precisa da normal.
   float paredeNX;
   float paredeNZ;
 
@@ -138,6 +142,9 @@ public:
   void processaInput(GLFWwindow *window, float cameraTheta, float deltaT, Health &vida)
   {
 
+    // Escalada: só entra se estiver encostado numa superfície escalável E
+    // segurando o botão esquerdo do mouse.
+    // Também precisa ter estamina sobrando; se acabar, o jogador solta a parede.
     if (tocandoParede && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS &&
         vida.estaminaDisponivel() > 0.0f)
     {
@@ -152,6 +159,9 @@ public:
       velocidadeY = 0.0f;
       velocidadeAr = velocidade; // ao soltar a parede, cai com velocidade de caminhada
 
+      // Eixos locais da superfície. O jogador "olha" para dentro dela
+      // (frente = -normal) e a direita é frente x cima, a mesma convenção
+      // usada na movimentação normal abaixo.
       float frenteX = -paredeNX;
       float frenteZ = -paredeNZ;
       float direitaX = -frenteZ;
@@ -176,6 +186,9 @@ public:
         vertical /= mag;
       }
 
+      // O deslocamento lateral é feito ao longo da tangente da superfície.
+      // Quem "gruda" o jogador de volta na superfície (e troca de face ao
+      // passar de uma quina) é UpdatePlayerClimbState(), no main.cpp.
       posX += direitaX * lateral * velocidadeEscaladaLateral * deltaT;
       posZ += direitaZ * lateral * velocidadeEscaladaLateral * deltaT;
       posY += vertical * velocidadeEscalada * deltaT;
@@ -244,6 +257,9 @@ public:
       pulou = true;
     }
 
+    // Recuperação: no chão, parado OU andando (W/A/S/D), mesmo sem estamina.
+    // Correr, pular, escalar ou estar no ar zeram o contador; a estamina
+    // recomeça a descer de onde parou.
     if (isNoChao && !correndo && !pulou)
     {
       tempoParado += deltaT;
@@ -267,6 +283,8 @@ public:
         posX += dirX * velocidadeAtual * deltaT;
         posZ += dirZ * velocidadeAtual * deltaT;
 
+        // Guarda a velocidade horizontal para conservar o momento
+        // caso o jogador caia de uma borda.
         ultimaVelX = dirX * velocidadeAtual;
         ultimaVelZ = dirZ * velocidadeAtual;
       }
@@ -278,6 +296,8 @@ public:
     }
     else
     {
+      // Controle no ar: mesma velocidade e resposta em todas as direções,
+      // sem aceleração (o input define a velocidade horizontal diretamente).
       float mag = sqrt(dirX * dirX + dirZ * dirZ);
       if (mag > 0.0001f)
       {

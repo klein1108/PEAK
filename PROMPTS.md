@@ -1732,3 +1732,42 @@ No character.h a estamina só diminui ao correr e nunca regenera. Se isso não f
 - hud_vida.h
 - health.h
 - main.c
+
+
+# PROMPT 9 
+
+Agora eu quero fazer a hud de itens do jogo peak, tanto que o usuario esta carregando em maos (2) quanto a da mochila quando interage com ela (figura 1 mostra os 3 itens que voce pode segurar consigo) (figura 2 mostra os itens que carrega na mochila ao interagir com ela).
+
+# RESPOSTA
+
+Implementei os itens de mão, a roda da mochila e a barra de itens. Não consegui compilar o projeto completo aqui (faltam GLFW, GLM e os shaders). Só conferi a sintaxe dos cabeçalhos novos com stubs, então compile e teste no seu ambiente. Os arquivos novos são hand_items.h e hud_itens.h; os outros são versões atualizadas dos que você enviou.
+
+Como funciona
+
+Itens de mão: as teclas 1 e 2 seguram o item daquele slot. Apertar a mesma tecla de novo deixa a mão vazia. O número de slots é HandItems::N em hand_items.h; mudando para 3, a HUD acompanha.
+Barra de itens: fica no canto inferior direito, como na imagem 1. Mostra os 2 slots de mão, o selecionado maior e branco, e o nome do item acima. Os itens aparecem escritos, sem imagem. A mochila ganha um slot extra, que mostra "Mochila n/4" quando está vestida.
+Roda da mochila (imagem 2):
+Abrir: aperte E perto da mochila no chão, ou 3 com ela vestida. Com a roda aberta o personagem fica parado, e o mouse move um cursor virtual em vez da câmera.
+Escolher: clique esquerdo em um slot vazio guarda o item que está na mão. Em um slot cheio, ele passa para uma mão livre. Se as duas mãos estiverem cheias, aparece "Maos cheias".
+Vestir e fechar: o botão "Vestir" embaixo coloca a mochila nas costas, como no ícone da imagem 2. E fecha a roda. As teclas 1 e 2 continuam funcionando com a roda aberta, para trocar de mão.
+Slots fixos: no backpack.h os slots da mochila agora têm posição fixa. Um slot vazio é um Item com id == 0, então os ids dos itens reais devem começar em 1.
+Item na mão: como ainda não há modelos, o item aparece como um cubo colorido na mão direita, em 1ª e 3ª pessoa.
+
+Mudanças que você vai notar
+
+E deixou de equipar direto e agora abre a roda. Para vestir, use o botão "Vestir".
+Removi as teclas de teste 1 e 2 que mexiam na mochila.
+Não existem itens no mundo ainda, então criei a tecla de teste T, que coloca um item de teste na mão livre: Maca, Graveto, Barra, Pedra (3 kg) e Kit.
+
+O que pode precisar de ajuste
+
+O cubo usa o caminho de render da mochila, com a cor enviada em material_kd. Se o cubo aparecer sem cor, é porque o shader trata o objeto BACKPACK de outro jeito; não tenho o shader para confirmar.
+Em 3ª pessoa, a posição da mão no modelo é estimada. Se o item não ficar na mão, ajuste MAO_3P_X, MAO_3P_Y e MAO_3P_Z no topo do main.cpp.
+O peso dos itens de mão não entra na penalidade de vida, só o da mochila vestida. Posso incluir se quiser.
+Em hud_itens.h, os tiles da roda são retângulos e não fatias em arco como no jogo. Se quiser as fatias, é uma troca nessa parte do desenho.
+
+## Arquivos Gerados
+- main.c
+- backpack.h
+- hand_itens.h
+- hud_itens.h

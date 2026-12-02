@@ -176,7 +176,51 @@ public:
       glDisable(GL_BLEND);
   }
 
+  // ---- API genérica de retângulos arredondados (usada por hud_itens.h) ----
+  // iniciarDesenho() prepara o estado e devolve false se não der para desenhar;
+  // depois chame retangulo() quantas vezes quiser e termine com finalizarDesenho().
+  // Coordenadas em pixels, origem embaixo-esquerda.
+  bool iniciarDesenho(GLFWwindow *window, int &fbw, int &fbh)
+  {
+    glfwGetFramebufferSize(window, &fbw, &fbh);
+    if (fbw <= 0 || fbh <= 0 || prog == 0)
+      return false;
+    sDepth = glIsEnabled(GL_DEPTH_TEST);
+    sCull = glIsEnabled(GL_CULL_FACE);
+    sBlend = glIsEnabled(GL_BLEND);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &sProg);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(prog);
+    glUniform2f(uViewport, (float)fbw, (float)fbh);
+    glBindVertexArray(vao);
+    return true;
+  }
+
+  void retangulo(float x, float y, float w, float h, const float *cor, float raio,
+                 float borda, const float *corBorda, float alpha = 1.0f)
+  {
+    quad({x, y, w, h}, 0, cor, cor, raio, borda, corBorda, {0, 0, 0, 0}, 0.0f, 0.0f, alpha);
+  }
+
+  void finalizarDesenho()
+  {
+    glBindVertexArray(0);
+    glUseProgram(sProg);
+    if (sDepth)
+      glEnable(GL_DEPTH_TEST);
+    if (sCull)
+      glEnable(GL_CULL_FACE);
+    if (!sBlend)
+      glDisable(GL_BLEND);
+  }
+
 private:
+  GLboolean sDepth = GL_FALSE, sCull = GL_FALSE, sBlend = GL_FALSE;
+  GLint sProg = 0;
+
   struct Rect
   {
     float x, y, w, h;

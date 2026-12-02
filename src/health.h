@@ -16,6 +16,7 @@ public:
   float pontosPorKg = 4.0f; // cada kg carregado "come" 4 pontos da vida máxima
   float taxaFome = 0.15f;   // pontos de vida máxima perdidos por segundo
 
+  
   float estaminaGasta = 0.0f;
 
   void atualizar(float deltaT, float pesoCarregadoKG)
@@ -25,6 +26,7 @@ public:
     limitar();
   }
 
+  // Estamina atual (o que ainda resta de verde "cheio").
   float estaminaDisponivel() const
   {
     return std::max(0.0f, vidaMaximaEfetiva() - estaminaGasta);
