@@ -1771,3 +1771,9 @@ Em hud_itens.h, os tiles da roda são retângulos e não fatias em arco como no 
 - backpack.h
 - hand_itens.h
 - hud_itens.h
+
+# PROMPT 10
+Quero alterar a forma como é representada as escritas da hud da mochila. Esta apenas um texto simples, mas quero algo mais enfeitado e melhor distribuido. (Nao deve ser criado mais um arquivo hud apenas para isso).
+
+# RESPOSTA
+> Alteração em hud_itens.h
