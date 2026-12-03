@@ -21,28 +21,30 @@ public:
   float ultimaVelX;
   float ultimaVelZ;
 
-  // Custos de estamina (em pontos da barra de vida, que tem 100 no total)
-  float custoCorrida;  // por segundo correndo
-  float custoPulo;     // por pulo
-  float custoEscalada; // por segundo agarrado na superfície
-  float regenEstamina; // por segundo, descansando
-  float delayRegen;    // segundos parado antes de começar a recuperar
-  float tempoParado;
+  float custoCorrida; 
+  float custoDash;    
+  float custoEscalada;
+  float regenEstamina;
+  float delayRegen;   
+  float tempoParado;   
+
+  float velocidadeDash; 
+  float subidaDash;     
+  float duracaoDash;    
+  float tempoDash;      
+  bool dashUsado;       
+  bool shiftAnterior;   
 
   bool isNoChao;
   bool tocandoParede;
   bool escalando;
 
-  float velocidadeEscalada;        // velocidade vertical na escalada (W/S)
-  float velocidadeEscaladaLateral; // velocidade lateral na escalada (A/D)
+  float velocidadeEscalada;        
+  float velocidadeEscaladaLateral; 
 
   float impulsoX;
   float impulsoZ;
 
-  // Normal horizontal da superfície escalável em contato (aponta da superfície
-  // para o jogador). É preenchida pelo main.cpp (UpdatePlayerClimbState) a
-  // cada frame em que tocandoParede == true. O Player não sabe qual forma
-  // geométrica está sendo escalada: só precisa da normal.
   float paredeNX;
   float paredeNZ;
 
@@ -56,8 +58,10 @@ public:
         velocidade(8.0f),
         velocidadeCorrida(12.0f),
         velocidadeY(0.0f),
-        custoCorrida(35.0f), custoPulo(15.0f), custoEscalada(15.0f),
+        custoCorrida(35.0f), custoDash(25.0f), custoEscalada(15.0f),
         regenEstamina(15.0f), delayRegen(0.5f), tempoParado(0.0f),
+        velocidadeDash(18.0f), subidaDash(5.0f), duracaoDash(0.25f), tempoDash(0.0f),
+        dashUsado(false), shiftAnterior(false),
         isNoChao(true), tocandoParede(false), escalando(false),
         velocidadeEscalada(5.0f), velocidadeEscaladaLateral(4.0f),
         impulsoX(0.0f), impulsoZ(0.0f),
@@ -75,7 +79,7 @@ public:
     {
       velocidadeY = forcaPulo;
       isNoChao = false;
-      velocidadeAr = velocidadeAtual; // andando ou correndo
+      velocidadeAr = velocidadeAtual; 
 
       float mag = sqrt(dirX * dirX + dirZ * dirZ);
       if (mag > 0.0001f)
@@ -95,32 +99,30 @@ public:
 
   void atualizarFisica(float deltaT)
   {
+    if (tempoDash > 0.0f)
+      tempoDash -= deltaT;
 
     if (escalando)
     {
       velocidadeY = 0.0f;
-      return; // enquanto escala, a física normal (gravidade) não roda
+      return; 
     }
 
-    // Gravidade e movimento vertical
     velocidadeY += gravidade * deltaT;
     posY += velocidadeY * deltaT;
 
-    // Movimento horizontal durantes o pulo
     if (!isNoChao)
     {
       posX += impulsoX * deltaT;
       posZ += impulsoZ * deltaT;
     }
 
-    // Colisão com o chão
     if (posY <= alturaChao)
     {
       posY = alturaChao;
       velocidadeY = 0.0f;
       isNoChao = true;
 
-      // Zera os impulsos horizontais ao tocar o chão para evitar deslizamentos
       impulsoX = 0.0f;
       impulsoZ = 0.0f;
     }
@@ -139,17 +141,16 @@ public:
     }
   }
 
-  void processaInput(GLFWwindow *window, float cameraTheta, float deltaT, Health &vida)
+  void processaInput(GLFWwindow *window, float cameraTheta, float cameraPhi, float deltaT, Health &vida)
   {
-
-    // Escalada: só entra se estiver encostado numa superfície escalável E
-    // segurando o botão esquerdo do mouse.
-    // Também precisa ter estamina sobrando; se acabar, o jogador solta a parede.
     if (tocandoParede && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS &&
         vida.estaminaDisponivel() > 0.0f)
     {
       escalando = true;
       tempoParado = 0.0f;
+      dashUsado = false;
+      tempoDash = 0.0f;
+      shiftAnterior = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
       vida.gastarEstamina(custoEscalada * deltaT);
       isNoChao = false;
       impulsoX = 0.0f;
@@ -157,18 +158,15 @@ public:
       ultimaVelX = 0.0f;
       ultimaVelZ = 0.0f;
       velocidadeY = 0.0f;
-      velocidadeAr = velocidade; // ao soltar a parede, cai com velocidade de caminhada
+      velocidadeAr = velocidade; 
 
-      // Eixos locais da superfície. O jogador "olha" para dentro dela
-      // (frente = -normal) e a direita é frente x cima, a mesma convenção
-      // usada na movimentação normal abaixo.
       float frenteX = -paredeNX;
       float frenteZ = -paredeNZ;
       float direitaX = -frenteZ;
       float direitaZ = frenteX;
 
-      float lateral = 0.0f;  // + = direita, - = esquerda
-      float vertical = 0.0f; // + = sobe,    - = desce
+      float lateral = 0.0f;
+      float vertical = 0.0f;
       if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
         lateral += 1.0f;
       if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
@@ -178,7 +176,6 @@ public:
       if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
         vertical -= 1.0f;
 
-      // Evita andar mais rápido na diagonal
       float mag = sqrt(lateral * lateral + vertical * vertical);
       if (mag > 1.0f)
       {
@@ -186,28 +183,25 @@ public:
         vertical /= mag;
       }
 
-      // O deslocamento lateral é feito ao longo da tangente da superfície.
-      // Quem "gruda" o jogador de volta na superfície (e troca de face ao
-      // passar de uma quina) é UpdatePlayerClimbState(), no main.cpp.
+      
       posX += direitaX * lateral * velocidadeEscaladaLateral * deltaT;
       posZ += direitaZ * lateral * velocidadeEscaladaLateral * deltaT;
       posY += vertical * velocidadeEscalada * deltaT;
 
-      // Não deixa descer para dentro do chão
+
       if (posY < alturaChao)
         posY = alturaChao;
 
-      return; // não executa a movimentação normal enquanto escala
+      return;
     }
     else
     {
       escalando = false;
     }
 
-    // Frente = mesma direção horizontal que a câmera olha (ver camera.h)
     float frenteX = sin(cameraTheta);
     float frenteZ = cos(cameraTheta);
-    // Direita = frente x cima
+
     float direitaX = -cos(cameraTheta);
     float direitaZ = sin(cameraTheta);
 
@@ -235,7 +229,6 @@ public:
       dirZ -= direitaZ;
     }
 
-    // Determina a velocidade atual (andando ou correndo)
     float velocidadeAtual = velocidade;
     bool temInput = (dirX != 0.0f || dirZ != 0.0f);
     bool correndo = false;
@@ -247,20 +240,38 @@ public:
       correndo = true;
     }
 
-    // Executa o Pulo se a tecla ESPAÇO for pressionada (gasta estamina)
     bool pulou = false;
-    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && isNoChao &&
-        vida.estaminaDisponivel() > 0.0f)
+    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && isNoChao)
     {
       pular(dirX, dirZ, velocidadeAtual);
-      vida.gastarEstamina(custoPulo);
       pulou = true;
     }
 
-    // Recuperação: no chão, parado OU andando (W/A/S/D), mesmo sem estamina.
-    // Correr, pular, escalar ou estar no ar zeram o contador; a estamina
-    // recomeça a descer de onde parou.
-    if (isNoChao && !correndo && !pulou)
+    if (isNoChao)
+      dashUsado = false;
+
+    bool shiftAgora = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS;
+    bool dashou = false;
+    if (!isNoChao && !pulou && !dashUsado && shiftAgora && !shiftAnterior &&
+        vida.estaminaDisponivel() >= custoDash)
+    {
+      float hx = sin(cameraTheta), hz = cos(cameraTheta);
+      float vy = sin(cameraPhi);
+      float ch = cos(cameraPhi);
+
+      impulsoX = hx * ch * velocidadeDash;
+      impulsoZ = hz * ch * velocidadeDash;
+      velocidadeAr = std::fmax(velocidade, velocidadeDash * ch);
+      velocidadeY = subidaDash + vy * velocidadeDash;
+
+      tempoDash = duracaoDash;
+      dashUsado = true;
+      dashou = true;
+      vida.gastarEstamina(custoDash);
+    }
+    shiftAnterior = shiftAgora;
+
+    if (!correndo && !dashou)
     {
       tempoParado += deltaT;
       if (tempoParado >= delayRegen)
@@ -271,7 +282,6 @@ public:
       tempoParado = 0.0f;
     }
 
-    // Movimentação no chão (normalizada e multiplicada por deltaT)
     if (isNoChao)
     {
       float mag = sqrt(dirX * dirX + dirZ * dirZ);
@@ -283,8 +293,6 @@ public:
         posX += dirX * velocidadeAtual * deltaT;
         posZ += dirZ * velocidadeAtual * deltaT;
 
-        // Guarda a velocidade horizontal para conservar o momento
-        // caso o jogador caia de uma borda.
         ultimaVelX = dirX * velocidadeAtual;
         ultimaVelZ = dirZ * velocidadeAtual;
       }
@@ -296,10 +304,8 @@ public:
     }
     else
     {
-      // Controle no ar: mesma velocidade e resposta em todas as direções,
-      // sem aceleração (o input define a velocidade horizontal diretamente).
       float mag = sqrt(dirX * dirX + dirZ * dirZ);
-      if (mag > 0.0001f)
+      if (mag > 0.0001f && tempoDash <= 0.0f)
       {
         dirX /= mag;
         dirZ /= mag;

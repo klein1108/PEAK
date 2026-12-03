@@ -1,25 +1,7 @@
-//     Universidade Federal do Rio Grande do Sul
-//             Instituto de Informática
-//       Departamento de Informática Aplicada
-//
-//    INF01047 Computação Gráfica e Visualização I
-//               Prof. Eduardo Gastal
-//
-//     CÓDIGO BASE PARA O TRABALHO FINAL
-//
-
-// Arquivos "headers" padrões de C podem ser incluídos em um
-// programa C++, sendo necessário somente adicionar o caractere
-// "c" antes de seu nome, e remover o sufixo ".h". Exemplo:
-//    #include <stdio.h> // Em C
-//  vira
-//    #include <cstdio> // Em C++
-//
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
-// Headers abaixo são específicos de C++
 #include <set>
 #include <map>
 #include <stack>
@@ -31,21 +13,19 @@
 #include <stdexcept>
 #include <algorithm>
 
-// Headers das bibliotecas OpenGL
-#include <glad/glad.h>  // Criação de contexto OpenGL 3.3
-#include <GLFW/glfw3.h> // Criação de janelas do sistema operacional
 
-// Headers da biblioteca GLM: criação de matrizes e vetores.
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
-// Headers da biblioteca para carregar modelos obj
+
 #include <tiny_obj_loader.h>
 
 #include <stb_image.h>
 
-// Headers locais, definidos na pasta "include/"
 #include "utils.h"
 #include "matrices.h"
 #include "backpack.h"
@@ -70,13 +50,9 @@
 #define ROCK 10
 #define APPLE 12
 
-// Posição (no referencial do personagem) onde o item aparece na mão direita em
-// 3ª pessoa. Ajuste se o item não ficar exatamente na mão do modelo.
 #define MAO_3P_X -1.2f
 #define MAO_3P_Y 2.3f
 #define MAO_3P_Z 0.3f
-
-
 
 #define GROUND_DEFAULT_SX 200.0f
 #define GROUND_DEFAULT_SY 1.0f
@@ -160,16 +136,16 @@ GLuint LoadShader_Fragment(const char *filename);                            // 
 void LoadShader(const char *filename, GLuint shader_id);                     // Função utilizada pelas duas acima
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Cria um programa de GPU
 void PrintObjModelInfo(ObjModel *);                                          // Imprime no terminal informações sobre um modelo geométrico carregado a partir de um arquivo ".obj"
-void BuildBoxAndAddToVirtualScene(const char *name);     // Constrói um cubo (caixa) e adiciona o mesmo na cena virtual
-void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,float amp, float freq, float seed, int N = 24); 
+void BuildBoxAndAddToVirtualScene(const char *name);                         // Constrói um cubo (caixa) e adiciona o mesmo na cena virtual
+void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r, float amp, float freq, float seed, int N = 24);
 void BuildIrregularPyramidRockAndAddToVirtualScene(const char *name, float base_radius, float height, bool invertida, float noise_amp = 0.18f, float tip_roundness = 0.22f, float seed = 1.0f, int sides = 7);
 bool ResolvePlayerBoxCollisions(Player &player, float radius, float height);
 bool TryMantleOnTopOfBoxes(Player &player, float radius, float height);
 void UpdatePlayerClimbState(Player &player, float radius, float height);
 void BuildRockColliders();
 bool ResolvePlayerRockCollisions(Player &p, float radius, float height);
-void BuildHemisphereRockAndAddToVirtualScene(const char *name,float radius,float height_scale = 0.85f, float noise_amp = 0.14f, float seed = 1.0f,int rings = 8,int sides = 14);
-void BuildPointedEllipsoidRockAndAddToVirtualScene(const char *name,glm::vec3 radii,float sharpness = 0.45f,float noise_amp = 0.12f,float seed = 1.0f,int rings = 10,int sides = 14);
+void BuildHemisphereRockAndAddToVirtualScene(const char *name, float radius, float height_scale = 0.85f, float noise_amp = 0.14f, float seed = 1.0f, int rings = 8, int sides = 14);
+void BuildPointedEllipsoidRockAndAddToVirtualScene(const char *name, glm::vec3 radii, float sharpness = 0.45f, float noise_amp = 0.12f, float seed = 1.0f, int rings = 10, int sides = 14);
 
 // Declaração de funções auxiliares para renderizar texto dentro da janela
 // OpenGL. Estas funções estão definidas no arquivo "textrendering.cpp".
@@ -232,8 +208,7 @@ struct BoxObject
 {
     glm::vec3 pos;   // centro da base
     glm::vec3 scale; // largura, altura, profundidade
-    int type; // BOX = pedra normal, WALL = paredão
-    
+    int type;        // BOX = pedra normal, WALL = paredão
 };
 
 struct ClimbContact
@@ -245,9 +220,12 @@ struct ClimbContact
 };
 
 // Estrutura que representa um triângulo na cena virtual.
-struct Tri { glm::vec3 a, b, c; };
+struct Tri
+{
+    glm::vec3 a, b, c;
+};
 
-//estrutura que representa uma rocha na cena virtual, com seu nome, posição, escala, triângulos e caixa envolvente
+// estrutura que representa uma rocha na cena virtual, com seu nome, posição, escala, triângulos e caixa envolvente
 struct RockObject
 {
     std::string mesh_name;
@@ -257,19 +235,17 @@ struct RockObject
     glm::vec3 bmin, bmax;  // caixa envolvente em coordenadas de mundo
 };
 
-
 // Vetor independente de rochas na cena
 std::vector<RockObject> g_Rocks = {
     {"rock_A", {-12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_B", { -6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_C", {  0.0f, 2.0f, 20.0f}, {20.0f, 60.0f, 20.0f}},
-    {"rock_D", {  6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_E", { 12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_pyramid",     {-18.0f, 0.0f, -110.0f}, {1.0f, 1.0f, 1.0f}},
-    {"rock_inv_pyramid", { 34.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
-    
-    
-    {"rock_A",{0.0f, 85.0f, 200.0f}, {150.0f, 175.0f, 90.0f}},
+    {"rock_B", {-6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    {"rock_C", {0.0f, 2.0f, 20.0f}, {20.0f, 60.0f, 20.0f}},
+    {"rock_D", {6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    {"rock_E", {12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    {"rock_pyramid", {-18.0f, 0.0f, -110.0f}, {1.0f, 1.0f, 1.0f}},
+    {"rock_inv_pyramid", {34.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
+
+    {"rock_A", {0.0f, 85.0f, 200.0f}, {150.0f, 175.0f, 90.0f}},
     {"rock_A", {-60.0f, 60.0f, 80.0f}, {30.0f, 30.0f, 30.0f}},
 
     {"rock_hemisphere", {15.0f, 0.0f, 10.0f}, {15.0f, 10.0f, 15.0f}},
@@ -281,18 +257,16 @@ std::vector<RockObject> g_Rocks = {
     {"rock_hemisphere", {55.0f, 0.0f, 61.0f}, {20.0f, 23.0f, 20.0f}},
     {"rock_hemisphere", {-5.0f, 0.0f, -106.0f}, {10.0f, 4.0f, 8.0f}},
 
-    
-    {"rock_inv_pyramid", { -17.6f, 20.0f, -7.2f}, {4.0f, 5.0f, 3.0f}},
-    {"rock_inv_pyramid", { -71.6f, 55.0f, 54.2f}, {8.0f, 6.0f, 7.0f}},
-    {"rock_ellipsoid",  { 27.0f, 100.1f, 43.0f}, {10.0f, 10.0f, 10.0f}},
-    {"rock_pyramid",     {3.38f, 0.0f, -71.0f}, {2.0f, 5.0f, 3.0f}},
-    {"rock_pyramid",     {-20.0f, 0.0f, -90.0f}, {4.0f, 6.0f, 7.0f}},
-    {"rock_pyramid",     {-78.0f, 0.0f, 9.0f}, {3.0f, 6.0f, 3.0f}},
-    {"rock_pyramid",     {-100.0f, 0.0f, 60.0f}, {10.0f, 12.0f, 12.0f}},
+    {"rock_inv_pyramid", {-17.6f, 20.0f, -7.2f}, {4.0f, 5.0f, 3.0f}},
+    {"rock_inv_pyramid", {-71.6f, 55.0f, 54.2f}, {8.0f, 6.0f, 7.0f}},
+    {"rock_ellipsoid", {27.0f, 100.1f, 43.0f}, {10.0f, 10.0f, 10.0f}},
+    {"rock_pyramid", {3.38f, 0.0f, -71.0f}, {2.0f, 5.0f, 3.0f}},
+    {"rock_pyramid", {-20.0f, 0.0f, -90.0f}, {4.0f, 6.0f, 7.0f}},
+    {"rock_pyramid", {-78.0f, 0.0f, 9.0f}, {3.0f, 6.0f, 3.0f}},
+    {"rock_pyramid", {-100.0f, 0.0f, 60.0f}, {10.0f, 12.0f, 12.0f}},
 
-    {"rock_C", {  -1.0f, 2.0f, 63.0f}, {40.0f, 80.0f, 40.0f}},
-    {"rock_C", {  -42.0f, 100.0f, 33.0f}, {15.0f, 20.0f, 15.0f}},
-    
+    {"rock_C", {-1.0f, 2.0f, 63.0f}, {40.0f, 80.0f, 40.0f}},
+    {"rock_C", {-42.0f, 100.0f, 33.0f}, {15.0f, 20.0f, 15.0f}},
 
 };
 
@@ -377,7 +351,7 @@ bool CameraPointInsideSolid(const glm::vec3 &p, float margin)
     for (const BoxObject &b : g_Boxes)
     {
         if (p.x > b.pos.x - b.scale.x / 2 - margin && p.x < b.pos.x + b.scale.x / 2 + margin &&
-            p.y > b.pos.y - margin               && p.y < b.pos.y + b.scale.y + margin &&
+            p.y > b.pos.y - margin && p.y < b.pos.y + b.scale.y + margin &&
             p.z > b.pos.z - b.scale.z / 2 - margin && p.z < b.pos.z + b.scale.z / 2 + margin)
             return true;
     }
@@ -389,11 +363,11 @@ void ApplyCameraCollision(Camera &cam)
     if (cam.isPrimeiraPessoa)
         return;
 
-    glm::vec3 target  = glm::vec3(cam.lookat_l);
+    glm::vec3 target = glm::vec3(cam.lookat_l);
     glm::vec3 desired = glm::vec3(cam.position_c);
     glm::vec3 d = desired - target;
 
-    const int   steps  = 60;
+    const int steps = 60;
     const float margin = 0.4f;
     float tFree = 1.0f;
 
@@ -408,10 +382,11 @@ void ApplyCameraCollision(Camera &cam)
     }
 
     const float tMin = 0.15f;
-    if (tFree < tMin) tFree = tMin;
+    if (tFree < tMin)
+        tFree = tMin;
 
     glm::vec3 newPos = target + d * tFree;
-    cam.position_c  = glm::vec4(newPos, 1.0f);
+    cam.position_c = glm::vec4(newPos, 1.0f);
     cam.view_vector = cam.lookat_l - cam.position_c;
 }
 
@@ -431,6 +406,42 @@ Health vida;
 HudVida hudVida;
 
 Camera camera;
+
+void MostrarMensagem(const std::string &msg);
+
+// ---- Maçã comestível (por enquanto só no chão) ----
+struct MacaMundo
+{
+    glm::vec3 pos = glm::vec3(2.0f, 0.0f, 2.0f);
+    bool existe = true;
+    float recuperaFome = 25.0f; // pontos de fome removidos ao comer
+    float alcance = 4.5f;       // distância horizontal máxima do jogador
+    float cosMira = 0.80f;      // cone de mira (cos de ~37 graus)
+};
+MacaMundo g_Maca;
+
+// Jogador perto da maçã E olhando para ela (vale para 1ª e 3ª pessoa).
+bool MacaMirada()
+{
+    if (!g_Maca.existe || player.escalando)
+        return false;
+    float dx = g_Maca.pos.x - player.posX;
+    float dz = g_Maca.pos.z - player.posZ;
+    float dist = std::sqrt(dx * dx + dz * dz);
+    if (dist > g_Maca.alcance || std::fabs(player.posY - g_Maca.pos.y) > 4.0f)
+        return false;
+    if (dist < 1.2f) // colado nela: não exige mira precisa
+        return true;
+    float fx = std::sin(g_CameraTheta), fz = std::cos(g_CameraTheta);
+    return (dx * fx + dz * fz) / dist >= g_Maca.cosMira;
+}
+
+void ComerMaca()
+{
+    g_Maca.existe = false;
+    vida.comer(g_Maca.recuperaFome);
+    MostrarMensagem("Comeu a maca");
+}
 
 float tempoAnterior = (float)glfwGetTime();
 
@@ -524,17 +535,15 @@ int main(int argc, char *argv[])
     LoadShadersFromFiles();
 
     // Carregamos duas imagens para serem utilizadas como textura
-    LoadTextureImage("../../data/seaside_rock_diff_1k.jpg");        // TextureImage0
+    LoadTextureImage("../../data/seaside_rock_diff_1k.jpg");     // TextureImage0
     LoadTextureImage("../../data/rocky_terrain_02_diff_1k.jpg"); // TextureImage1
 
     // CARREGANDO TEXTURAS DO PERSONAGEM
-    LoadTextureImage("../../data/BODY.png");         // TextureImage2
-    LoadTextureImage("../../data/CLOTHES_MALE.png"); // TextureImage3
-    LoadTextureImage("../../data/HEAD.png");         // TextureImage4
+    LoadTextureImage("../../data/BODY.png");                      // TextureImage2
+    LoadTextureImage("../../data/CLOTHES_MALE.png");              // TextureImage3
+    LoadTextureImage("../../data/HEAD.png");                      // TextureImage4
     LoadTextureImage("../../data/aerial_grass_rock_diff_1k.jpg"); // TextureImage6
-    LoadTextureImage("../../data/apple_outer.png");  // TextureImage 5
- 
-    
+    LoadTextureImage("../../data/apple_outer.png");               // TextureImage 5
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
 
@@ -576,15 +585,13 @@ int main(int argc, char *argv[])
     BuildRockAndAddToVirtualScene("rock_D", {1.0f, 0.80f, 0.90f}, 0.35f, 0.14f, 3.0f, 4.0f); // bem irregular
     BuildRockAndAddToVirtualScene("rock_E", {0.9f, 0.80f, 0.90f}, 0.50f, 0.08f, 1.5f, 5.0f); // quase arredondada
 
-        // Pirâmide irregular suavizada (base embaixo, topo afinado e arredondado)
+    // Pirâmide irregular suavizada (base embaixo, topo afinado e arredondado)
     BuildIrregularPyramidRockAndAddToVirtualScene(
-        "rock_pyramid", 2.2f, 3.6f, false, 0.22f, 0.16f, 11.0f
-    );
+        "rock_pyramid", 2.2f, 3.6f, false, 0.22f, 0.16f, 11.0f);
 
-        // Pirâmide invertida irregular suavizada (base larga em cima, ponta arredondada embaixo)
+    // Pirâmide invertida irregular suavizada (base larga em cima, ponta arredondada embaixo)
     BuildIrregularPyramidRockAndAddToVirtualScene(
-        "rock_inv_pyramid", 2.2f, 3.6f, true, 0.22f, 0.16f, 27.0f
-    );
+        "rock_inv_pyramid", 2.2f, 3.6f, true, 0.22f, 0.16f, 27.0f);
 
     // Semiesfera irregular (base em y = 0)
     BuildHemisphereRockAndAddToVirtualScene("rock_hemisphere", 2.2f, 0.85f, 0.14f, 7.0f);
@@ -602,7 +609,6 @@ int main(int argc, char *argv[])
         printf("%s: x[%.2f, %.2f] y[%.2f, %.2f] z[%.2f, %.2f]\n", n,
                o.bbox_min.x, o.bbox_max.x, o.bbox_min.y, o.bbox_max.y, o.bbox_min.z, o.bbox_max.z);
     }
-
 
     if (argc > 1)
     {
@@ -638,7 +644,7 @@ int main(int argc, char *argv[])
 
         // Com a roda da mochila aberta o personagem fica parado
         if (!menuMochila.aberto)
-            player.processaInput(window, g_CameraTheta, deltaT, vida);
+            player.processaInput(window, g_CameraTheta, g_CameraPhi, deltaT, vida);
         player.atualizarFisica(deltaT);
 
         TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
@@ -668,7 +674,7 @@ int main(int argc, char *argv[])
         camera.atualizar(player.posX, player.posY, player.posZ, g_CameraTheta, g_CameraPhi);
         ApplyCameraCollision(camera);
         glm::mat4 view = Matrix_Camera_View(camera.position_c, camera.view_vector, camera.up_vector);
-                
+
         // Aqui executamos as operações de renderização
 
         // Definimos a cor do "fundo" do framebuffer como branco.  Tal cor é
@@ -846,10 +852,9 @@ int main(int argc, char *argv[])
                                          Matrix_Scale(0.35f, 0.35f, 0.35f) *
                                          Matrix_Translate(0.0f, -0.5f, 0.0f));
         }
-                // Desenhamos as rochas
+        // Desenhamos as rochas
         const char *rocks[5] = {
-            "rock_A", "rock_B", "rock_C", "rock_D", "rock_E"
-        };
+            "rock_A", "rock_B", "rock_C", "rock_D", "rock_E"};
 
         glUniform1i(g_object_id_uniform, ROCK);
 
@@ -894,31 +899,20 @@ int main(int argc, char *argv[])
             }
         }
 
-        // Desenhando a maçã
-        glUniform1i(g_object_id_uniform, APPLE);
-        float escalaMaca = 50.0f;
-        glm::mat4 model_apple =
-            Matrix_Translate(2.0f, player.alturaChao, 2.0f) *
-            Matrix_Scale(escalaMaca, escalaMaca, escalaMaca);
-        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_apple));
-        DrawVirtualObject("apple_whole");
-
-        // HUD da mochila
+        // Desenhando a maçã (some depois de comida)
+        if (g_Maca.existe)
         {
-            float padHud = TextRendering_LineHeight(window);
-            TextRendering_PrintString(window, mochila.textoHud(), -1.0f + padHud / 10, -1.0f + 5 * padHud, 1.0f);
-            if (!menuMochila.aberto && mochila.jogadorPerto(player.posX, player.posY, player.posZ))
-                TextRendering_PrintString(window, "[E] Abrir mochila", -0.2f, -0.5f, 1.0f);
-            if (g_MsgTempo > 0.0f)
-                TextRendering_PrintString(window, g_MsgHud, -0.3f, -0.35f, 1.0f);
+            glUniform1i(g_object_id_uniform, APPLE);
+            float escalaMaca = 50.0f;
+            glm::mat4 model_apple =
+                Matrix_Translate(g_Maca.pos.x, player.alturaChao, g_Maca.pos.z) *
+                Matrix_Scale(escalaMaca, escalaMaca, escalaMaca);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_apple));
+            DrawVirtualObject("apple_whole");
         }
 
-        // Imprimimos na tela os ângulos de Euler que controlam a rotação do
-        // terceiro cubo.
-        TextRendering_ShowEulerAngles(window);
-
+        // (Euler / Projection eram texto de debug do laboratório e cobriam a barra de vida)
         // Imprimimos na informação sobre a matriz de projeção sendo utilizada.
-        TextRendering_ShowProjection(window);
 
         // Imprimimos na tela informação sobre o número de quadros renderizados
         // por segundo (frames per second).
@@ -1579,7 +1573,7 @@ void BuildRockColliders()
         for (size_t i = 0; i + 2 < o.tris.size(); i += 3)
         {
             Tri t;
-            t.a = r.pos + o.tris[i]     * r.scale;
+            t.a = r.pos + o.tris[i] * r.scale;
             t.b = r.pos + o.tris[i + 1] * r.scale;
             t.c = r.pos + o.tris[i + 2] * r.scale;
             r.tris.push_back(t);
@@ -1600,11 +1594,13 @@ static glm::vec3 ClosestPointOnTriangle(const glm::vec3 &p, const Tri &t)
 {
     glm::vec3 ab = t.b - t.a, ac = t.c - t.a, ap = p - t.a;
     float d1 = glm::dot(ab, ap), d2 = glm::dot(ac, ap);
-    if (d1 <= 0.0f && d2 <= 0.0f) return t.a;
+    if (d1 <= 0.0f && d2 <= 0.0f)
+        return t.a;
 
     glm::vec3 bp = p - t.b;
     float d3 = glm::dot(ab, bp), d4 = glm::dot(ac, bp);
-    if (d3 >= 0.0f && d4 <= d3) return t.b;
+    if (d3 >= 0.0f && d4 <= d3)
+        return t.b;
 
     float vc = d1 * d4 - d3 * d2;
     if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
@@ -1612,7 +1608,8 @@ static glm::vec3 ClosestPointOnTriangle(const glm::vec3 &p, const Tri &t)
 
     glm::vec3 cp = p - t.c;
     float d5 = glm::dot(ab, cp), d6 = glm::dot(ac, cp);
-    if (d6 >= 0.0f && d5 <= d6) return t.c;
+    if (d6 >= 0.0f && d5 <= d6)
+        return t.c;
 
     float vb = d5 * d2 - d1 * d6;
     if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
@@ -1659,17 +1656,18 @@ bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
                     glm::vec3 n = d / dist;
                     float pen = radius - dist;
 
-                    if (n.y > 0.7f)         // chão / topo da rocha
+                    if (n.y > 0.7f) // chão / topo da rocha
                     {
                         p.posY += pen / n.y;
                         landed = true;
                     }
-                    else if (n.y < -0.7f)   // teto
+                    else if (n.y < -0.7f) // teto
                     {
                         p.posY -= pen / (-n.y);
-                        if (p.velocidadeY > 0.0f) p.velocidadeY = 0.0f;
+                        if (p.velocidadeY > 0.0f)
+                            p.velocidadeY = 0.0f;
                     }
-                    else                    // parede
+                    else // parede
                     {
                         float hl2 = n.x * n.x + n.z * n.z;
                         p.posX += n.x * pen / hl2;
@@ -1705,7 +1703,7 @@ static bool FindRockClimbContact(const Player &p, float radius, float height, Cl
 
                 float dist = std::sqrt(dist2);
                 glm::vec3 n = d / dist;
-                if (std::fabs(n.y) > 0.7f)      // chão ou teto: não dá para se agarrar
+                if (std::fabs(n.y) > 0.7f) // chão ou teto: não dá para se agarrar
                     continue;
 
                 float hl = std::sqrt(n.x * n.x + n.z * n.z);
@@ -1799,7 +1797,7 @@ bool TryMantleOnTopOfBoxes(Player &player, float radius, float height)
     }
     return false;
 }
-//Constrói semiesfera irregular (rocha) e adiciona ao g_VirtualScene. A base da semiesfera é plana, e o topo é arredondado. O parâmetro "height_scale" controla a altura da semiesfera, e o parâmetro "noise_amp" controla a irregularidade da superfície.
+// Constrói semiesfera irregular (rocha) e adiciona ao g_VirtualScene. A base da semiesfera é plana, e o topo é arredondado. O parâmetro "height_scale" controla a altura da semiesfera, e o parâmetro "noise_amp" controla a irregularidade da superfície.
 void BuildHemisphereRockAndAddToVirtualScene(
     const char *name,
     float radius,
@@ -1809,8 +1807,10 @@ void BuildHemisphereRockAndAddToVirtualScene(
     int rings,
     int sides)
 {
-    if (rings < 3) rings = 3;
-    if (sides < 6) sides = 6;
+    if (rings < 3)
+        rings = 3;
+    if (sides < 6)
+        sides = 6;
     const float PI = 3.14159265358979323846f;
 
     // Grade de (rings + 1) anéis: r = 0 é a base (y = 0), r = rings é o topo
@@ -1852,11 +1852,11 @@ void BuildHemisphereRockAndAddToVirtualScene(
     for (int s = 0; s < sides; ++s)
     {
         bottom_center += grid[0][s];
-        top_center    += grid[rings][s];
+        top_center += grid[rings][s];
     }
     bottom_center /= (float)sides;
-    top_center    /= (float)sides;
-    top_center.y  += radius * height_scale * 0.03f;
+    top_center /= (float)sides;
+    top_center.y += radius * height_scale * 0.03f;
 
     std::vector<glm::vec3> positions;
     std::vector<glm::vec2> texcoords;
@@ -1873,9 +1873,12 @@ void BuildHemisphereRockAndAddToVirtualScene(
             std::swap(uvb, uvc);
         }
         GLuint idx = (GLuint)positions.size();
-        positions.push_back(a); texcoords.push_back(uva);
-        positions.push_back(b); texcoords.push_back(uvb);
-        positions.push_back(c); texcoords.push_back(uvc);
+        positions.push_back(a);
+        texcoords.push_back(uva);
+        positions.push_back(b);
+        texcoords.push_back(uvb);
+        positions.push_back(c);
+        texcoords.push_back(uvc);
         indices.push_back(idx);
         indices.push_back(idx + 1);
         indices.push_back(idx + 2);
@@ -1926,7 +1929,7 @@ void BuildHemisphereRockAndAddToVirtualScene(
 
     // Monta buffers e adiciona em g_VirtualScene
     std::vector<GLfloat> model_coefficients, normal_coefficients, texture_coefficients;
-    glm::vec3 bbox_min( std::numeric_limits<float>::infinity());
+    glm::vec3 bbox_min(std::numeric_limits<float>::infinity());
     glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
 
     for (size_t i = 0; i < positions.size(); i += 3)
@@ -1983,21 +1986,22 @@ void BuildHemisphereRockAndAddToVirtualScene(
     obj.bbox_max = bbox_max;
     obj.tris = positions;
     g_VirtualScene[name] = obj;
-
 }
 
-//Constrói elipsoide meio pontudo e suavizado (parece uma pedra) e adiciona ao g_VirtualScene. O parâmetro "sharpness" controla o quão pontudo o elipsoide será, e o parâmetro "noise_amp" controla a irregularidade da superfície.
+// Constrói elipsoide meio pontudo e suavizado (parece uma pedra) e adiciona ao g_VirtualScene. O parâmetro "sharpness" controla o quão pontudo o elipsoide será, e o parâmetro "noise_amp" controla a irregularidade da superfície.
 void BuildPointedEllipsoidRockAndAddToVirtualScene(
     const char *name,
-    glm::vec3 radii,   // ex.: {1.2f, 2.4f, 1.0f} -> alongado em Y
-    float sharpness,   // 0.0 = elipsoide normal, 0.45 = pontas afinadas suavemente
+    glm::vec3 radii, // ex.: {1.2f, 2.4f, 1.0f} -> alongado em Y
+    float sharpness, // 0.0 = elipsoide normal, 0.45 = pontas afinadas suavemente
     float noise_amp,
     float seed,
     int rings,
     int sides)
 {
-    if (rings < 4) rings = 4;
-    if (sides < 6) sides = 6;
+    if (rings < 4)
+        rings = 4;
+    if (sides < 6)
+        sides = 6;
     const float PI = 3.14159265358979323846f;
 
     // Anéis internos de r = 1 até r = rings - 1 (os polos são fechados suavemente depois)
@@ -2008,7 +2012,7 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
     {
         // t vai de -0.92 (polo inferior) até +0.92 (polo superior)
         float frac = (float)(r + 1) / (float)rings; // (0, 1)
-        float t = -1.0f + 2.0f * frac;               // (-1, +1)
+        float t = -1.0f + 2.0f * frac;              // (-1, +1)
 
         // Perfil elipsoidal: cos(asin(t)) = sqrt(1 - t^2)
         float base_profile = sqrtf(std::max(0.0f, 1.0f - t * t));
@@ -2041,13 +2045,11 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
     glm::vec3 bottom_pole(
         noise_amp * 0.5f * sinf(-2.2f + seed),
         -radii.y * (1.0f + sharpness * 0.12f),
-        noise_amp * 0.5f * cosf(-1.9f - seed)
-    );
+        noise_amp * 0.5f * cosf(-1.9f - seed));
     glm::vec3 top_pole(
         noise_amp * 0.5f * sinf(2.2f + seed),
         radii.y * (1.0f + sharpness * 0.12f),
-        noise_amp * 0.5f * cosf(1.9f - seed)
-    );
+        noise_amp * 0.5f * cosf(1.9f - seed));
 
     std::vector<glm::vec3> positions;
     std::vector<glm::vec2> texcoords;
@@ -2064,9 +2066,12 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
             std::swap(uvb, uvc);
         }
         GLuint idx = (GLuint)positions.size();
-        positions.push_back(a); texcoords.push_back(uva);
-        positions.push_back(b); texcoords.push_back(uvb);
-        positions.push_back(c); texcoords.push_back(uvc);
+        positions.push_back(a);
+        texcoords.push_back(uva);
+        positions.push_back(b);
+        texcoords.push_back(uvb);
+        positions.push_back(c);
+        texcoords.push_back(uvc);
         indices.push_back(idx);
         indices.push_back(idx + 1);
         indices.push_back(idx + 2);
@@ -2119,7 +2124,7 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
 
     // Monta buffers e adiciona em g_VirtualScene
     std::vector<GLfloat> model_coefficients, normal_coefficients, texture_coefficients;
-    glm::vec3 bbox_min( std::numeric_limits<float>::infinity());
+    glm::vec3 bbox_min(std::numeric_limits<float>::infinity());
     glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
 
     for (size_t i = 0; i < positions.size(); i += 3)
@@ -2184,12 +2189,13 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
     float base_radius,
     float height,
     bool invertida,
-    float noise_amp ,
-    float tip_roundness ,
-    float seed ,
-    int sides ) // 6 a 8 lados dá um visual ótimo de pedra irregular
+    float noise_amp,
+    float tip_roundness,
+    float seed,
+    int sides) // 6 a 8 lados dá um visual ótimo de pedra irregular
 {
-    if (sides < 4) sides = 4;
+    if (sides < 4)
+        sides = 4;
     const float PI = 3.14159265358979323846f;
 
     // 3 camadas simples: 0 = base de baixo, 1 = meio (suaviza o corpo), 2 = topo
@@ -2199,25 +2205,25 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
 
     if (!invertida)
     {
-        t_r[0] = 1.0f;                                  // base larga
-        t_r[1] = 0.58f;                                 // meio
-        t_r[2] = tip_roundness;                         // ponta suavizada (chanfrada)
+        t_r[0] = 1.0f;          // base larga
+        t_r[1] = 0.58f;         // meio
+        t_r[2] = tip_roundness; // ponta suavizada (chanfrada)
     }
     else
     {
-        t_r[0] = tip_roundness;                         // ponta suavizada embaixo
-        t_r[1] = 0.58f;                                 // meio
-        t_r[2] = 1.0f;                                  // base larga em cima
+        t_r[0] = tip_roundness; // ponta suavizada embaixo
+        t_r[1] = 0.58f;         // meio
+        t_r[2] = 1.0f;          // base larga em cima
     }
 
     // Deslocamento sutil da ponta para não ficar simétrica
     glm::vec2 tip_shift(
         noise_amp * 0.8f * sinf(seed * 1.7f),
-        noise_amp * 0.8f * cosf(seed * 2.3f)
-    );
+        noise_amp * 0.8f * cosf(seed * 2.3f));
 
     glm::vec3 ring[3][16]; // suporta até 16 lados
-    if (sides > 16) sides = 16;
+    if (sides > 16)
+        sides = 16;
 
     for (int layer = 0; layer < 3; ++layer)
     {
@@ -2229,9 +2235,7 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
             float ang = (2.0f * PI * i) / (float)sides;
 
             // Irregularidade simples por vértice
-            float irreg = 1.0f
-                + 0.20f * sinf(2.0f * ang + seed + layer * 0.9f)
-                + 0.12f * cosf(3.0f * ang - seed * 1.5f);
+            float irreg = 1.0f + 0.20f * sinf(2.0f * ang + seed + layer * 0.9f) + 0.12f * cosf(3.0f * ang - seed * 1.5f);
 
             float r = base_radius * t_r[layer] * irreg;
 
@@ -2252,13 +2256,13 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
     for (int i = 0; i < sides; ++i)
     {
         bottom_center += ring[0][i];
-        top_center    += ring[2][i];
+        top_center += ring[2][i];
     }
     bottom_center /= (float)sides;
-    top_center    /= (float)sides;
+    top_center /= (float)sides;
 
     if (!invertida)
-        top_center.y += height * 0.06f;    // leve domo na ponta superior
+        top_center.y += height * 0.06f; // leve domo na ponta superior
     else
         bottom_center.y -= height * 0.04f; // leve domo na ponta inferior
 
@@ -2278,9 +2282,12 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
             std::swap(uvb, uvc);
         }
         GLuint idx = (GLuint)positions.size();
-        positions.push_back(a); texcoords.push_back(uva);
-        positions.push_back(b); texcoords.push_back(uvb);
-        positions.push_back(c); texcoords.push_back(uvc);
+        positions.push_back(a);
+        texcoords.push_back(uva);
+        positions.push_back(b);
+        texcoords.push_back(uvb);
+        positions.push_back(c);
+        texcoords.push_back(uvc);
         indices.push_back(idx);
         indices.push_back(idx + 1);
         indices.push_back(idx + 2);
@@ -2318,8 +2325,7 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
         add_outward_tri(
             bottom_center, ring[0][i], ring[0][next],
             {0.5f, 0.5f}, {0.0f, 0.0f}, {1.0f, 0.0f},
-            glm::vec3(0.0f, -1.0f, 0.0f)
-        );
+            glm::vec3(0.0f, -1.0f, 0.0f));
     }
 
     // 3. Tampa superior (aponta para +Y)
@@ -2329,8 +2335,7 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
         add_outward_tri(
             top_center, ring[2][i], ring[2][next],
             {0.5f, 0.5f}, {0.0f, 1.0f}, {1.0f, 1.0f},
-            glm::vec3(0.0f, 1.0f, 0.0f)
-        );
+            glm::vec3(0.0f, 1.0f, 0.0f));
     }
 
     // Normais por triângulo (visual facetado de rocha, sem risco de normal zerada)
@@ -2338,7 +2343,7 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
     std::vector<GLfloat> normal_coefficients;
     std::vector<GLfloat> texture_coefficients;
 
-    glm::vec3 bbox_min( std::numeric_limits<float>::infinity());
+    glm::vec3 bbox_min(std::numeric_limits<float>::infinity());
     glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
 
     for (size_t i = 0; i < positions.size(); i += 3)
@@ -2477,7 +2482,6 @@ void BuildBoxAndAddToVirtualScene(const char *name)
     g_VirtualScene[name] = obj;
 }
 
-
 // Carrega um Vertex Shader de um arquivo GLSL. Veja definição de LoadShader() abaixo.
 GLuint LoadShader_Vertex(const char *filename)
 {
@@ -2520,9 +2524,7 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
     auto noise = [&](glm::vec3 q)
     {
         q = q * freq + glm::vec3(seed, seed * 1.7f, seed * 2.3f);
-        return 0.5f * std::sin(q.x + std::sin(q.z * 1.3f)) * std::sin(q.y * 1.1f + std::sin(q.x * 0.9f))
-             + 0.3f * std::sin(q.z * 2.3f + q.x * 1.7f) * std::sin(q.y * 2.9f - q.z * 1.9f)
-             + 0.2f * std::sin(q.x * 4.7f + q.y * 3.1f) * std::sin(q.z * 5.3f);
+        return 0.5f * std::sin(q.x + std::sin(q.z * 1.3f)) * std::sin(q.y * 1.1f + std::sin(q.x * 0.9f)) + 0.3f * std::sin(q.z * 2.3f + q.x * 1.7f) * std::sin(q.y * 2.9f - q.z * 1.9f) + 0.2f * std::sin(q.x * 4.7f + q.y * 3.1f) * std::sin(q.z * 5.3f);
     };
 
     auto getVertex = [&](const int c[3]) -> GLuint
@@ -2559,8 +2561,10 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
                         c[(a + 2) % 3] = j + dv[k];
                         v[k] = getVertex(c);
                     }
-                    if (s == N) indices.insert(indices.end(), {v[0], v[1], v[2],  v[0], v[2], v[3]});
-                    else        indices.insert(indices.end(), {v[0], v[2], v[1],  v[0], v[3], v[2]});
+                    if (s == N)
+                        indices.insert(indices.end(), {v[0], v[1], v[2], v[0], v[2], v[3]});
+                    else
+                        indices.insert(indices.end(), {v[0], v[2], v[1], v[0], v[3], v[2]});
                 }
 
     // Normais suaves: soma das normais das faces em cada vértice
@@ -2568,7 +2572,8 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
     for (size_t t = 0; t < indices.size(); t += 3)
     {
         glm::vec3 fn = glm::cross(P[indices[t + 1]] - P[indices[t]], P[indices[t + 2]] - P[indices[t]]);
-        for (int k = 0; k < 3; ++k) Nr[indices[t + k]] += fn;
+        for (int k = 0; k < 3; ++k)
+            Nr[indices[t + k]] += fn;
     }
 
     std::vector<float> pos, nor, uv;
@@ -2614,7 +2619,8 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
     obj.vertex_array_object_id = vao;
     obj.bbox_min = bmin;
     obj.bbox_max = bmax;
-    for (GLuint i : indices) obj.tris.push_back(P[i]);
+    for (GLuint i : indices)
+        obj.tris.push_back(P[i]);
     g_VirtualScene[name] = obj;
 }
 // Função auxilar, utilizada pelas duas funções acima. Carrega código de GPU de
@@ -2774,6 +2780,13 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods)
     if (menuMochila.aberto && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
     {
         MenuMochila_Confirmar();
+        return;
+    }
+
+    // Clique esquerdo na maçã que está no chão: come
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS && MacaMirada())
+    {
+        ComerMaca();
         return;
     }
 
