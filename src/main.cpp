@@ -62,6 +62,8 @@
 #define CHARACTER_HAT 6
 #define HAND 8
 #define BACKPACK 9
+#define WALL 11
+#define ROCK 10
 
 #define GROUND_DEFAULT_SX 200.0f
 #define GROUND_DEFAULT_SY 1.0f
@@ -145,10 +147,16 @@ GLuint LoadShader_Fragment(const char *filename);                            // 
 void LoadShader(const char *filename, GLuint shader_id);                     // Função utilizada pelas duas acima
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id); // Cria um programa de GPU
 void PrintObjModelInfo(ObjModel *);                                          // Imprime no terminal informações sobre um modelo geométrico carregado a partir de um arquivo ".obj"
-void BuildBoxAndAddToVirtualScene(const char *name);                         // Constrói um cubo (caixa) e adiciona o mesmo na cena virtual
+void BuildBoxAndAddToVirtualScene(const char *name);     // Constrói um cubo (caixa) e adiciona o mesmo na cena virtual
+void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,float amp, float freq, float seed, int N = 24); 
+void BuildIrregularPyramidRockAndAddToVirtualScene(const char *name, float base_radius, float height, bool invertida, float noise_amp = 0.18f, float tip_roundness = 0.22f, float seed = 1.0f, int sides = 7);
 bool ResolvePlayerBoxCollisions(Player &player, float radius, float height);
 bool TryMantleOnTopOfBoxes(Player &player, float radius, float height);
 void UpdatePlayerClimbState(Player &player, float radius, float height);
+void BuildRockColliders();
+bool ResolvePlayerRockCollisions(Player &p, float radius, float height);
+void BuildHemisphereRockAndAddToVirtualScene(const char *name,float radius,float height_scale = 0.85f, float noise_amp = 0.14f, float seed = 1.0f,int rings = 8,int sides = 14);
+void BuildPointedEllipsoidRockAndAddToVirtualScene(const char *name,glm::vec3 radii,float sharpness = 0.45f,float noise_amp = 0.12f,float seed = 1.0f,int rings = 10,int sides = 14);
 
 // Declaração de funções auxiliares para renderizar texto dentro da janela
 // OpenGL. Estas funções estão definidas no arquivo "textrendering.cpp".
@@ -198,6 +206,7 @@ struct SceneObject
     glm::vec3 bbox_min;            // Axis-Aligned Bounding Box do objeto
     glm::vec3 bbox_max;
     std::vector<SubMesh> parts; // trechos por material (usado pela mochila)
+    std::vector<glm::vec3> tris;
 };
 
 // Estrutura que representa um paralelepípedo (caixa) na cena virtual.
@@ -205,6 +214,8 @@ struct BoxObject
 {
     glm::vec3 pos;   // centro da base
     glm::vec3 scale; // largura, altura, profundidade
+    int type; // BOX = pedra normal, WALL = paredão
+    
 };
 
 struct ClimbContact
@@ -215,12 +226,67 @@ struct ClimbContact
     float distance = 0.0f;
 };
 
+// Estrutura que representa um triângulo na cena virtual.
+struct Tri { glm::vec3 a, b, c; };
+
+//estrutura que representa uma rocha na cena virtual, com seu nome, posição, escala, triângulos e caixa envolvente
+struct RockObject
+{
+    std::string mesh_name;
+    glm::vec3 pos;         // posição no mundo
+    glm::vec3 scale;       // escala (x, y, z)
+    std::vector<Tri> tris; // triângulos em coordenadas de mundo (preenchido no main)
+    glm::vec3 bmin, bmax;  // caixa envolvente em coordenadas de mundo
+};
+
+
+// Vetor independente de rochas na cena
+std::vector<RockObject> g_Rocks = {
+    {"rock_A", {-12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    {"rock_B", { -6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    {"rock_C", {  0.0f, 2.0f, 20.0f}, {20.0f, 60.0f, 20.0f}},
+    {"rock_D", {  6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    {"rock_E", { 12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    {"rock_pyramid",     {-18.0f, 0.0f, -110.0f}, {1.0f, 1.0f, 1.0f}},
+    {"rock_inv_pyramid", { 34.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
+    
+    
+    {"rock_A",{0.0f, 85.0f, 200.0f}, {150.0f, 175.0f, 90.0f}},
+    {"rock_A", {-60.0f, 60.0f, 80.0f}, {30.0f, 30.0f, 30.0f}},
+
+    {"rock_hemisphere", {15.0f, 0.0f, 10.0f}, {15.0f, 10.0f, 15.0f}},
+    {"rock_hemisphere", {-10.0f, 0.0f, -54.0f}, {12.0f, 8.0f, 13.0f}},
+    {"rock_hemisphere", {-36.0f, 0.0f, -12.0f}, {12.0f, 4.0f, 13.0f}},
+    {"rock_hemisphere", {-39.0f, 0.0f, 41.0f}, {15.0f, 17.0f, 15.0f}},
+    {"rock_hemisphere", {11.0f, 0.0f, 68.0f}, {15.0f, 5.0f, 15.0f}},
+    {"rock_hemisphere", {-92.0f, 0.0f, 18.0f}, {17.0f, 6.0f, 17.0f}},
+    {"rock_hemisphere", {55.0f, 0.0f, 61.0f}, {20.0f, 23.0f, 20.0f}},
+    {"rock_hemisphere", {-5.0f, 0.0f, -106.0f}, {10.0f, 4.0f, 8.0f}},
+
+    
+    {"rock_inv_pyramid", { -17.6f, 20.0f, -7.2f}, {4.0f, 5.0f, 3.0f}},
+    {"rock_inv_pyramid", { -71.6f, 55.0f, 54.2f}, {8.0f, 6.0f, 7.0f}},
+    {"rock_ellipsoid",  { 27.0f, 100.1f, 43.0f}, {10.0f, 10.0f, 10.0f}},
+    {"rock_pyramid",     {3.38f, 0.0f, -71.0f}, {2.0f, 5.0f, 3.0f}},
+    {"rock_pyramid",     {-20.0f, 0.0f, -90.0f}, {4.0f, 6.0f, 7.0f}},
+    {"rock_pyramid",     {-78.0f, 0.0f, 9.0f}, {3.0f, 6.0f, 3.0f}},
+    {"rock_pyramid",     {-100.0f, 0.0f, 60.0f}, {10.0f, 12.0f, 12.0f}},
+
+    {"rock_C", {  -1.0f, 2.0f, 63.0f}, {40.0f, 80.0f, 40.0f}},
+    {"rock_C", {  -42.0f, 100.0f, 33.0f}, {15.0f, 20.0f, 15.0f}},
+    
+
+};
+
 // VETOR DE CAIXAS NA CENA VIRTUAL
 std::vector<BoxObject> g_Boxes = {
-    {{0.0f, 0.0f, 10.0f}, {4.0f, 20.0f, 4.0f}},
-    {{10.0f, 0.0f, 10.0f}, {6.0f, 8.0f, 6.0f}},
-    {{-12.0f, 0.0f, 5.0f}, {3.0f, 15.0f, 3.0f}},
-    {{4.0f, 8.0f, 20.0f}, {5.0f, 2.0f, 5.0f}},
+
+    {{-0.3f, 0.0f, -140.0f}, {6.0f, 20.0f, 6.0f}},
+
+    {{-7.3f, 0.0f, -15.0f}, {6.0f, 23.0f, 6.0f}},
+    {{-12.0f, 0.0f, -24.0f}, {5.0f, 19.0f, 5.0f}},
+    {{-1.75f, 0.0f, -26.0f}, {4.0f, 15.0f, 4.0f}},
+    {{-87.0f, 77.0f, 78.0f}, {15.0f, 20.0f, 15.0f}},
 };
 
 // Abaixo definimos variáveis globais utilizadas em várias funções do código.
@@ -283,7 +349,55 @@ GLint g_material_kd_uniform;
 // Número de texturas carregadas pela função LoadTextureImage()
 GLuint g_NumLoadedTextures = 0;
 
-Player player;
+bool CameraPointInsideSolid(const glm::vec3 &p, float margin)
+{
+    // Chão (plano em y = 0)
+    if (p.y < margin)
+        return true;
+
+    // Caixas e paredão
+    for (const BoxObject &b : g_Boxes)
+    {
+        if (p.x > b.pos.x - b.scale.x / 2 - margin && p.x < b.pos.x + b.scale.x / 2 + margin &&
+            p.y > b.pos.y - margin               && p.y < b.pos.y + b.scale.y + margin &&
+            p.z > b.pos.z - b.scale.z / 2 - margin && p.z < b.pos.z + b.scale.z / 2 + margin)
+            return true;
+    }
+    return false;
+}
+
+void ApplyCameraCollision(Camera &cam)
+{
+    if (cam.isPrimeiraPessoa)
+        return;
+
+    glm::vec3 target  = glm::vec3(cam.lookat_l);
+    glm::vec3 desired = glm::vec3(cam.position_c);
+    glm::vec3 d = desired - target;
+
+    const int   steps  = 60;
+    const float margin = 0.4f;
+    float tFree = 1.0f;
+
+    for (int i = 1; i <= steps; ++i)
+    {
+        float t = (float)i / steps;
+        if (CameraPointInsideSolid(target + d * t, margin))
+        {
+            tFree = (float)(i - 1) / steps;
+            break;
+        }
+    }
+
+    const float tMin = 0.15f;
+    if (tFree < tMin) tFree = tMin;
+
+    glm::vec3 newPos = target + d * tFree;
+    cam.position_c  = glm::vec4(newPos, 1.0f);
+    cam.view_vector = cam.lookat_l - cam.position_c;
+}
+
+Player player(0.0f, 0.0f, -150.0f);
 
 Backpack mochila;
 
@@ -381,13 +495,14 @@ int main(int argc, char *argv[])
     LoadShadersFromFiles();
 
     // Carregamos duas imagens para serem utilizadas como textura
-    LoadTextureImage("../../data/red_brick_diff_1k.jpg");        // TextureImage0
+    LoadTextureImage("../../data/seaside_rock_diff_1k.jpg");        // TextureImage0
     LoadTextureImage("../../data/rocky_terrain_02_diff_1k.jpg"); // TextureImage1
 
     // CARREGANDO TEXTURAS DO PERSONAGEM
     LoadTextureImage("../../data/BODY.png");         // TextureImage2
     LoadTextureImage("../../data/CLOTHES_MALE.png"); // TextureImage3
     LoadTextureImage("../../data/HEAD.png");         // TextureImage4
+    LoadTextureImage("../../data/aerial_grass_rock_diff_1k.jpg"); // TextureImage5
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
 
@@ -412,10 +527,36 @@ int main(int argc, char *argv[])
     BuildTrianglesAndAddToVirtualScene(&backpackmodel);
 
     // Posição inicial da mochila no chão (ajuste para ficar perto do spawn)
-    mochila.colocarNoChao(glm::vec3(4.0f, 0.0f, 4.0f));
+    mochila.colocarNoChao(glm::vec3(0.14f, 20.0f, -135.0f));
 
     // Construímos uma caixa (cubo) e adicionamos a mesma na cena virtual.
     BuildBoxAndAddToVirtualScene("box");
+
+    //                            nome       meias-dimensões       raio  ruído  freq  seed
+    BuildRockAndAddToVirtualScene("rock_A", {1.0f, 0.70f, 0.80f}, 0.25f, 0.05f, 2.0f, 1.0f); // bloco
+    BuildRockAndAddToVirtualScene("rock_B", {1.3f, 0.45f, 0.90f}, 0.18f, 0.04f, 2.5f, 2.0f); // laje
+    BuildRockAndAddToVirtualScene("rock_C", {0.6f, 1.10f, 0.70f}, 0.30f, 0.06f, 2.0f, 3.0f); // pilar
+    BuildRockAndAddToVirtualScene("rock_D", {1.0f, 0.80f, 0.90f}, 0.35f, 0.14f, 3.0f, 4.0f); // bem irregular
+    BuildRockAndAddToVirtualScene("rock_E", {0.9f, 0.80f, 0.90f}, 0.50f, 0.08f, 1.5f, 5.0f); // quase arredondada
+
+        // Pirâmide irregular suavizada (base embaixo, topo afinado e arredondado)
+    BuildIrregularPyramidRockAndAddToVirtualScene(
+        "rock_pyramid", 2.2f, 3.6f, false, 0.22f, 0.16f, 11.0f
+    );
+
+        // Pirâmide invertida irregular suavizada (base larga em cima, ponta arredondada embaixo)
+    BuildIrregularPyramidRockAndAddToVirtualScene(
+        "rock_inv_pyramid", 2.2f, 3.6f, true, 0.22f, 0.16f, 27.0f
+    );
+
+    // Semiesfera irregular (base em y = 0)
+    BuildHemisphereRockAndAddToVirtualScene("rock_hemisphere", 2.2f, 0.85f, 0.14f, 7.0f);
+
+    // Elipsoide meio pontudo e suavizado (centrado em y = 0, de -radii.y até +radii.y)
+    BuildPointedEllipsoidRockAndAddToVirtualScene("rock_ellipsoid", {1.2f, 2.3f, 1.0f}, 0.48f, 0.12f, 19.0f);
+
+    // Construímos as caixas envolventes (colliders) das rochas, para serem utilizadas na detecção de colisões
+    BuildRockColliders();
 
     // teste temporario
     for (const char *n : {"the_peakchar_body", "the_peakchar_head", "the_peakchar_hat"})
@@ -424,6 +565,7 @@ int main(int argc, char *argv[])
         printf("%s: x[%.2f, %.2f] y[%.2f, %.2f] z[%.2f, %.2f]\n", n,
                o.bbox_min.x, o.bbox_max.x, o.bbox_min.y, o.bbox_max.y, o.bbox_min.z, o.bbox_max.z);
     }
+
 
     if (argc > 1)
     {
@@ -457,6 +599,8 @@ int main(int argc, char *argv[])
         TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
 
         bool naCaixa = ResolvePlayerBoxCollisions(player, 0.9f, 4.9f);
+        bool naRocha = ResolvePlayerRockCollisions(player, 0.9f, 4.9f);
+        naCaixa = naCaixa || naRocha;
 
         UpdatePlayerClimbState(player, 0.9f, 4.9f);
 
@@ -474,8 +618,9 @@ int main(int argc, char *argv[])
 
         // 3. CÂMERA
         camera.atualizar(player.posX, player.posY, player.posZ, g_CameraTheta, g_CameraPhi);
+        ApplyCameraCollision(camera);
         glm::mat4 view = Matrix_Camera_View(camera.position_c, camera.view_vector, camera.up_vector);
-
+                
         // Aqui executamos as operações de renderização
 
         // Definimos a cor do "fundo" do framebuffer como branco.  Tal cor é
@@ -638,11 +783,29 @@ int main(int argc, char *argv[])
             DrawVirtualObject("BODY.004");
             glFrontFace(GL_CCW);
         }
+                // Desenhamos as rochas
+        const char *rocks[5] = {
+            "rock_A", "rock_B", "rock_C", "rock_D", "rock_E"
+        };
+
+        glUniform1i(g_object_id_uniform, ROCK);
+
+        glUniform1i(g_object_id_uniform, ROCK);
+
+        for (const RockObject &r : g_Rocks)
+        {
+            glm::mat4 model_rock =
+                Matrix_Translate(r.pos.x, r.pos.y, r.pos.z) *
+                Matrix_Scale(r.scale.x, r.scale.y, r.scale.z);
+
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_rock));
+            DrawVirtualObject(r.mesh_name.c_str());
+        }
 
         // Desenhamos as caixas (cubos) da cena virtual
-        glUniform1i(g_object_id_uniform, BOX);
         for (const BoxObject &b : g_Boxes)
         {
+            glUniform1i(g_object_id_uniform, b.type);
             glm::mat4 model_box = Matrix_Translate(b.pos.x, b.pos.y, b.pos.z) * Matrix_Scale(b.scale.x, b.scale.y, b.scale.z);
             glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_box));
             DrawVirtualObject("box");
@@ -675,6 +838,27 @@ int main(int argc, char *argv[])
             if (mochila.jogadorPerto(player.posX, player.posY, player.posZ))
                 TextRendering_PrintString(window, "[E] Pegar mochila", -0.2f, -0.5f, 1.0f);
         }
+                    // Painel temporário: coordenadas do personagem
+        {
+                char textoPosicao[128];
+
+                snprintf(
+                    textoPosicao,
+                    sizeof(textoPosicao),
+                    "POSICAO: X = %.2f | Y = %.2f | Z = %.2f",
+                    player.posX,
+                    player.posY,
+                    player.posZ
+                );
+
+                TextRendering_PrintString(
+                    window,
+                    textoPosicao,
+                    -0.95f,
+                    0.90f,
+                    1.0f
+                );
+            }
 
         // Imprimimos na tela os ângulos de Euler que controlam a rotação do
         // terceiro cubo.
@@ -870,6 +1054,7 @@ void LoadShadersFromFiles()
     // ADICIONANDO TEXTURAS DO PERSOANGEM
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage3"), 3);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage4"), 4);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage5"), 5);
     glUseProgram(0);
 }
 
@@ -1322,6 +1507,161 @@ static bool ClimbContactWithBox(const BoxObject &b, const Player &p,
     out.distance = dist;
     return true;
 }
+// Transforma os triângulos de cada rocha para coordenadas de mundo (pos + escala)
+void BuildRockColliders()
+{
+    for (RockObject &r : g_Rocks)
+    {
+        const SceneObject &o = g_VirtualScene[r.mesh_name];
+        r.tris.clear();
+        r.bmin = glm::vec3(1e9f);
+        r.bmax = glm::vec3(-1e9f);
+
+        for (size_t i = 0; i + 2 < o.tris.size(); i += 3)
+        {
+            Tri t;
+            t.a = r.pos + o.tris[i]     * r.scale;
+            t.b = r.pos + o.tris[i + 1] * r.scale;
+            t.c = r.pos + o.tris[i + 2] * r.scale;
+            r.tris.push_back(t);
+
+            glm::vec3 vs[3] = {t.a, t.b, t.c};
+            for (int k = 0; k < 3; ++k)
+            {
+                r.bmin = glm::min(r.bmin, vs[k]);
+                r.bmax = glm::max(r.bmax, vs[k]);
+            }
+        }
+        printf("Colisor %s: %d triangulos\n", r.mesh_name.c_str(), (int)r.tris.size());
+    }
+}
+
+// Ponto do triângulo mais próximo de p
+static glm::vec3 ClosestPointOnTriangle(const glm::vec3 &p, const Tri &t)
+{
+    glm::vec3 ab = t.b - t.a, ac = t.c - t.a, ap = p - t.a;
+    float d1 = glm::dot(ab, ap), d2 = glm::dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f) return t.a;
+
+    glm::vec3 bp = p - t.b;
+    float d3 = glm::dot(ab, bp), d4 = glm::dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3) return t.b;
+
+    float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+        return t.a + ab * (d1 / (d1 - d3));
+
+    glm::vec3 cp = p - t.c;
+    float d5 = glm::dot(ab, cp), d6 = glm::dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6) return t.c;
+
+    float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+        return t.a + ac * (d2 / (d2 - d6));
+
+    float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+        return t.b + (t.c - t.b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+
+    float denom = 1.0f / (va + vb + vc);
+    return t.a + ab * (vb * denom) + ac * (vc * denom);
+}
+
+// Teste rápido: o jogador está perto da caixa envolvente da rocha?
+static bool PlayerNearRock(const Player &p, const RockObject &r, float radius, float height, float margin)
+{
+    return !(p.posX + radius + margin < r.bmin.x || p.posX - radius - margin > r.bmax.x ||
+             p.posY + height + margin < r.bmin.y || p.posY - margin > r.bmax.y ||
+             p.posZ + radius + margin < r.bmin.z || p.posZ - radius - margin > r.bmax.z);
+}
+
+// Empurra o jogador para fora das rochas. Retorna true se ele está apoiado em cima de alguma.
+bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
+{
+    bool landed = false;
+    const float offs[3] = {radius, height * 0.5f, height - radius}; // pés, meio, cabeça
+
+    for (int iter = 0; iter < 2; ++iter)
+        for (const RockObject &r : g_Rocks)
+        {
+            if (!PlayerNearRock(p, r, radius, height, 0.0f))
+                continue;
+
+            for (int k = 0; k < 3; ++k)
+                for (const Tri &t : r.tris)
+                {
+                    glm::vec3 c(p.posX, p.posY + offs[k], p.posZ);
+                    glm::vec3 d = c - ClosestPointOnTriangle(c, t);
+                    float dist2 = glm::dot(d, d);
+                    if (dist2 >= radius * radius || dist2 < 1e-10f)
+                        continue;
+
+                    float dist = std::sqrt(dist2);
+                    glm::vec3 n = d / dist;
+                    float pen = radius - dist;
+
+                    if (n.y > 0.7f)         // chão / topo da rocha
+                    {
+                        p.posY += pen / n.y;
+                        landed = true;
+                    }
+                    else if (n.y < -0.7f)   // teto
+                    {
+                        p.posY -= pen / (-n.y);
+                        if (p.velocidadeY > 0.0f) p.velocidadeY = 0.0f;
+                    }
+                    else                    // parede
+                    {
+                        float hl2 = n.x * n.x + n.z * n.z;
+                        p.posX += n.x * pen / hl2;
+                        p.posZ += n.z * pen / hl2;
+                    }
+                }
+        }
+    return landed;
+}
+
+// Contato de escalada com as rochas: só superfícies íngremes (paredes)
+static bool FindRockClimbContact(const Player &p, float radius, float height, ClimbContact &out)
+{
+    const float R = radius + CLIMB_REACH;
+    const float offs[3] = {radius, height * 0.5f, height - radius};
+    float best = std::numeric_limits<float>::max();
+    out = ClimbContact();
+
+    for (const RockObject &r : g_Rocks)
+    {
+        if (!PlayerNearRock(p, r, radius, height, CLIMB_REACH))
+            continue;
+
+        for (int k = 0; k < 3; ++k)
+            for (const Tri &t : r.tris)
+            {
+                glm::vec3 c(p.posX, p.posY + offs[k], p.posZ);
+                glm::vec3 q = ClosestPointOnTriangle(c, t);
+                glm::vec3 d = c - q;
+                float dist2 = glm::dot(d, d);
+                if (dist2 > R * R || dist2 < 1e-10f)
+                    continue;
+
+                float dist = std::sqrt(dist2);
+                glm::vec3 n = d / dist;
+                if (std::fabs(n.y) > 0.7f)      // chão ou teto: não dá para se agarrar
+                    continue;
+
+                float hl = std::sqrt(n.x * n.x + n.z * n.z);
+                if (dist < best && hl > 1e-5f)
+                {
+                    best = dist;
+                    out.hit = true;
+                    out.point = glm::vec3(q.x, p.posY, q.z);
+                    out.normal = glm::vec3(n.x / hl, 0.0f, n.z / hl);
+                    out.distance = dist;
+                }
+            }
+    }
+    return out.hit;
+}
 
 static bool FindClimbSurface(const Player &player, float radius, float height, ClimbContact &best)
 {
@@ -1337,6 +1677,13 @@ static bool FindClimbSurface(const Player &player, float radius, float height, C
             best = c;
             bestDist = c.distance;
         }
+    }
+
+    ClimbContact rc;
+    if (FindRockClimbContact(player, radius, height, rc) && rc.distance < bestDist)
+    {
+        best = rc;
+        bestDist = rc.distance;
     }
 
     return best.hit;
@@ -1392,6 +1739,609 @@ bool TryMantleOnTopOfBoxes(Player &player, float radius, float height)
         }
     }
     return false;
+}
+//Constrói semiesfera irregular (rocha) e adiciona ao g_VirtualScene. A base da semiesfera é plana, e o topo é arredondado. O parâmetro "height_scale" controla a altura da semiesfera, e o parâmetro "noise_amp" controla a irregularidade da superfície.
+void BuildHemisphereRockAndAddToVirtualScene(
+    const char *name,
+    float radius,
+    float height_scale,
+    float noise_amp,
+    float seed,
+    int rings,
+    int sides)
+{
+    if (rings < 3) rings = 3;
+    if (sides < 6) sides = 6;
+    const float PI = 3.14159265358979323846f;
+
+    // Grade de (rings + 1) anéis: r = 0 é a base (y = 0), r = rings é o topo
+    std::vector<std::vector<glm::vec3>> grid(rings + 1, std::vector<glm::vec3>(sides));
+
+    for (int r = 0; r <= rings; ++r)
+    {
+        float t = (float)r / (float)rings; // 0 (base) -> 1 (polo superior)
+        float phi = t * (PI * 0.5f);       // 0 -> pi/2
+
+        // Perfil da semiesfera (último anel fecha próximo ao polo com pequena calota suavizada)
+        float ring_r = (r == rings) ? (radius * 0.08f) : (radius * cosf(phi));
+        float base_y = radius * height_scale * sinf(phi);
+
+        for (int s = 0; s < sides; ++s)
+        {
+            float theta = (2.0f * PI * s) / (float)sides;
+
+            // Ruído 3D suave para deixar a superfície rochosa e não lisa
+            float n1 = sinf(theta * 3.0f + phi * 2.5f + seed * 1.7f);
+            float n2 = cosf(theta * 5.0f - phi * 3.0f + seed * 2.3f);
+            float n3 = sinf(theta * 2.0f + phi * 4.0f - seed * 1.1f);
+            float disp = 1.0f + noise_amp * (0.50f * n1 + 0.30f * n2 + 0.20f * n3);
+
+            float rr = ring_r * disp;
+            float x = rr * cosf(theta);
+            float z = rr * sinf(theta);
+
+            // Base fica em y = 0 para apoiar bem no chão; o resto recebe relevo vertical
+            float y = (r == 0) ? 0.0f : (base_y * (1.0f + noise_amp * 0.35f * n2));
+
+            grid[r][s] = glm::vec3(x, y, z);
+        }
+    }
+
+    // Centros das tampas (base plana e topo abaulado)
+    glm::vec3 bottom_center(0.0f);
+    glm::vec3 top_center(0.0f);
+    for (int s = 0; s < sides; ++s)
+    {
+        bottom_center += grid[0][s];
+        top_center    += grid[rings][s];
+    }
+    bottom_center /= (float)sides;
+    top_center    /= (float)sides;
+    top_center.y  += radius * height_scale * 0.03f;
+
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec2> texcoords;
+    std::vector<GLuint> indices;
+
+    auto add_outward_tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c,
+                               glm::vec2 uva, glm::vec2 uvb, glm::vec2 uvc,
+                               glm::vec3 expected_out_dir)
+    {
+        glm::vec3 n = glm::cross(b - a, c - a);
+        if (glm::dot(n, expected_out_dir) < 0.0f)
+        {
+            std::swap(b, c);
+            std::swap(uvb, uvc);
+        }
+        GLuint idx = (GLuint)positions.size();
+        positions.push_back(a); texcoords.push_back(uva);
+        positions.push_back(b); texcoords.push_back(uvb);
+        positions.push_back(c); texcoords.push_back(uvc);
+        indices.push_back(idx);
+        indices.push_back(idx + 1);
+        indices.push_back(idx + 2);
+    };
+
+    // Paredes da cúpula
+    for (int r = 0; r < rings; ++r)
+    {
+        float v0 = (float)r / rings;
+        float v1 = (float)(r + 1) / rings;
+
+        for (int s = 0; s < sides; ++s)
+        {
+            int next = (s + 1) % sides;
+            float u0 = (float)s / sides;
+            float u1 = (float)(s + 1) / sides;
+
+            glm::vec3 p00 = grid[r][s];
+            glm::vec3 p10 = grid[r][next];
+            glm::vec3 p11 = grid[r + 1][next];
+            glm::vec3 p01 = grid[r + 1][s];
+
+            glm::vec3 mid = (p00 + p10 + p11 + p01) * 0.25f;
+            glm::vec3 outward(mid.x, mid.y + 0.1f, mid.z);
+
+            add_outward_tri(p00, p10, p11, {u0, v0}, {u1, v0}, {u1, v1}, outward);
+            add_outward_tri(p00, p11, p01, {u0, v0}, {u1, v1}, {u0, v1}, outward);
+        }
+    }
+
+    // Tampa inferior (-Y)
+    for (int s = 0; s < sides; ++s)
+    {
+        int next = (s + 1) % sides;
+        add_outward_tri(bottom_center, grid[0][s], grid[0][next],
+                        {0.5f, 0.5f}, {0.0f, 0.0f}, {1.0f, 0.0f},
+                        glm::vec3(0.0f, -1.0f, 0.0f));
+    }
+
+    // Calota superior (+Y)
+    for (int s = 0; s < sides; ++s)
+    {
+        int next = (s + 1) % sides;
+        add_outward_tri(top_center, grid[rings][s], grid[rings][next],
+                        {0.5f, 0.5f}, {0.0f, 1.0f}, {1.0f, 1.0f},
+                        glm::vec3(0.0f, 1.0f, 0.0f));
+    }
+
+    // Monta buffers e adiciona em g_VirtualScene
+    std::vector<GLfloat> model_coefficients, normal_coefficients, texture_coefficients;
+    glm::vec3 bbox_min( std::numeric_limits<float>::infinity());
+    glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
+
+    for (size_t i = 0; i < positions.size(); i += 3)
+    {
+        glm::vec3 a = positions[i], b = positions[i + 1], c = positions[i + 2];
+        glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
+        for (int k = 0; k < 3; ++k)
+        {
+            glm::vec3 p = positions[i + k];
+            glm::vec2 uv = texcoords[i + k];
+            bbox_min = glm::min(bbox_min, p);
+            bbox_max = glm::max(bbox_max, p);
+            model_coefficients.insert(model_coefficients.end(), {p.x, p.y, p.z, 1.0f});
+            normal_coefficients.insert(normal_coefficients.end(), {n.x, n.y, n.z, 0.0f});
+            texture_coefficients.insert(texture_coefficients.end(), {uv.x, uv.y});
+        }
+    }
+
+    GLuint VAO, VBO_pos, VBO_norm, VBO_uv, EBO;
+    glGenVertexArrays(1, &VAO);
+    glBindVertexArray(VAO);
+
+    glGenBuffers(1, &VBO_pos);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_pos);
+    glBufferData(GL_ARRAY_BUFFER, model_coefficients.size() * sizeof(GLfloat), model_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(0);
+
+    glGenBuffers(1, &VBO_norm);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_norm);
+    glBufferData(GL_ARRAY_BUFFER, normal_coefficients.size() * sizeof(GLfloat), normal_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(1);
+
+    glGenBuffers(1, &VBO_uv);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_uv);
+    glBufferData(GL_ARRAY_BUFFER, texture_coefficients.size() * sizeof(GLfloat), texture_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(2);
+
+    glGenBuffers(1, &EBO);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+
+    glBindVertexArray(0);
+
+    SceneObject obj;
+    obj.name = name;
+    obj.first_index = 0;
+    obj.num_indices = indices.size();
+    obj.rendering_mode = GL_TRIANGLES;
+    obj.vertex_array_object_id = VAO;
+    obj.bbox_min = bbox_min;
+    obj.bbox_max = bbox_max;
+    obj.tris = positions;
+    g_VirtualScene[name] = obj;
+
+}
+
+//Constrói elipsoide meio pontudo e suavizado (parece uma pedra) e adiciona ao g_VirtualScene. O parâmetro "sharpness" controla o quão pontudo o elipsoide será, e o parâmetro "noise_amp" controla a irregularidade da superfície.
+void BuildPointedEllipsoidRockAndAddToVirtualScene(
+    const char *name,
+    glm::vec3 radii,   // ex.: {1.2f, 2.4f, 1.0f} -> alongado em Y
+    float sharpness,   // 0.0 = elipsoide normal, 0.45 = pontas afinadas suavemente
+    float noise_amp,
+    float seed,
+    int rings,
+    int sides)
+{
+    if (rings < 4) rings = 4;
+    if (sides < 6) sides = 6;
+    const float PI = 3.14159265358979323846f;
+
+    // Anéis internos de r = 1 até r = rings - 1 (os polos são fechados suavemente depois)
+    int inner_rings = rings - 1;
+    std::vector<std::vector<glm::vec3>> grid(inner_rings, std::vector<glm::vec3>(sides));
+
+    for (int r = 0; r < inner_rings; ++r)
+    {
+        // t vai de -0.92 (polo inferior) até +0.92 (polo superior)
+        float frac = (float)(r + 1) / (float)rings; // (0, 1)
+        float t = -1.0f + 2.0f * frac;               // (-1, +1)
+
+        // Perfil elipsoidal: cos(asin(t)) = sqrt(1 - t^2)
+        float base_profile = sqrtf(std::max(0.0f, 1.0f - t * t));
+
+        // Afina progressivamente perto das pontas (|t| -> 1) sem criar quina seca
+        float pinch = 1.0f - sharpness * powf(fabsf(t), 1.6f);
+        float profile = base_profile * std::max(0.15f, pinch);
+
+        // Leve curvatura assimétrica no eixo para parecer pedra natural
+        float bend_x = noise_amp * 0.5f * sinf(t * 2.2f + seed);
+        float bend_z = noise_amp * 0.5f * cosf(t * 1.9f - seed);
+
+        for (int s = 0; s < sides; ++s)
+        {
+            float theta = (2.0f * PI * s) / (float)sides;
+
+            float n1 = sinf(theta * 3.0f + t * 3.0f + seed * 1.5f);
+            float n2 = cosf(theta * 4.0f - t * 2.5f + seed * 2.7f);
+            float disp = 1.0f + noise_amp * (0.6f * n1 + 0.4f * n2) * base_profile;
+
+            float x = radii.x * profile * cosf(theta) * disp + bend_x;
+            float z = radii.z * profile * sinf(theta) * disp + bend_z;
+            float y = radii.y * t + noise_amp * 0.25f * n2 * base_profile;
+
+            grid[r][s] = glm::vec3(x, y, z);
+        }
+    }
+
+    // Polos suavizados (não são agulhas; acompanham a curvatura e o bend)
+    glm::vec3 bottom_pole(
+        noise_amp * 0.5f * sinf(-2.2f + seed),
+        -radii.y * (1.0f + sharpness * 0.12f),
+        noise_amp * 0.5f * cosf(-1.9f - seed)
+    );
+    glm::vec3 top_pole(
+        noise_amp * 0.5f * sinf(2.2f + seed),
+        radii.y * (1.0f + sharpness * 0.12f),
+        noise_amp * 0.5f * cosf(1.9f - seed)
+    );
+
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec2> texcoords;
+    std::vector<GLuint> indices;
+
+    auto add_outward_tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c,
+                               glm::vec2 uva, glm::vec2 uvb, glm::vec2 uvc,
+                               glm::vec3 expected_out_dir)
+    {
+        glm::vec3 n = glm::cross(b - a, c - a);
+        if (glm::dot(n, expected_out_dir) < 0.0f)
+        {
+            std::swap(b, c);
+            std::swap(uvb, uvc);
+        }
+        GLuint idx = (GLuint)positions.size();
+        positions.push_back(a); texcoords.push_back(uva);
+        positions.push_back(b); texcoords.push_back(uvb);
+        positions.push_back(c); texcoords.push_back(uvc);
+        indices.push_back(idx);
+        indices.push_back(idx + 1);
+        indices.push_back(idx + 2);
+    };
+
+    // Faixas centrais do elipsoide
+    for (int r = 0; r < inner_rings - 1; ++r)
+    {
+        float v0 = (float)(r + 1) / rings;
+        float v1 = (float)(r + 2) / rings;
+
+        for (int s = 0; s < sides; ++s)
+        {
+            int next = (s + 1) % sides;
+            float u0 = (float)s / sides;
+            float u1 = (float)(s + 1) / sides;
+
+            glm::vec3 p00 = grid[r][s];
+            glm::vec3 p10 = grid[r][next];
+            glm::vec3 p11 = grid[r + 1][next];
+            glm::vec3 p01 = grid[r + 1][s];
+
+            glm::vec3 mid = (p00 + p10 + p11 + p01) * 0.25f;
+
+            add_outward_tri(p00, p10, p11, {u0, v0}, {u1, v0}, {u1, v1}, mid);
+            add_outward_tri(p00, p11, p01, {u0, v0}, {u1, v1}, {u0, v1}, mid);
+        }
+    }
+
+    // Calota da ponta inferior
+    for (int s = 0; s < sides; ++s)
+    {
+        int next = (s + 1) % sides;
+        glm::vec3 mid = (bottom_pole + grid[0][s] + grid[0][next]) / 3.0f;
+        add_outward_tri(bottom_pole, grid[0][s], grid[0][next],
+                        {0.5f, 0.0f}, {(float)s / sides, 1.0f / rings}, {(float)(s + 1) / sides, 1.0f / rings},
+                        mid);
+    }
+
+    // Calota da ponta superior
+    int last = inner_rings - 1;
+    for (int s = 0; s < sides; ++s)
+    {
+        int next = (s + 1) % sides;
+        glm::vec3 mid = (top_pole + grid[last][s] + grid[last][next]) / 3.0f;
+        add_outward_tri(top_pole, grid[last][s], grid[last][next],
+                        {0.5f, 1.0f}, {(float)s / sides, 1.0f - 1.0f / rings}, {(float)(s + 1) / sides, 1.0f - 1.0f / rings},
+                        mid);
+    }
+
+    // Monta buffers e adiciona em g_VirtualScene
+    std::vector<GLfloat> model_coefficients, normal_coefficients, texture_coefficients;
+    glm::vec3 bbox_min( std::numeric_limits<float>::infinity());
+    glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
+
+    for (size_t i = 0; i < positions.size(); i += 3)
+    {
+        glm::vec3 a = positions[i], b = positions[i + 1], c = positions[i + 2];
+        glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
+        for (int k = 0; k < 3; ++k)
+        {
+            glm::vec3 p = positions[i + k];
+            glm::vec2 uv = texcoords[i + k];
+            bbox_min = glm::min(bbox_min, p);
+            bbox_max = glm::max(bbox_max, p);
+            model_coefficients.insert(model_coefficients.end(), {p.x, p.y, p.z, 1.0f});
+            normal_coefficients.insert(normal_coefficients.end(), {n.x, n.y, n.z, 0.0f});
+            texture_coefficients.insert(texture_coefficients.end(), {uv.x, uv.y});
+        }
+    }
+
+    GLuint VAO, VBO_pos, VBO_norm, VBO_uv, EBO;
+    glGenVertexArrays(1, &VAO);
+    glBindVertexArray(VAO);
+
+    glGenBuffers(1, &VBO_pos);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_pos);
+    glBufferData(GL_ARRAY_BUFFER, model_coefficients.size() * sizeof(GLfloat), model_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(0);
+
+    glGenBuffers(1, &VBO_norm);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_norm);
+    glBufferData(GL_ARRAY_BUFFER, normal_coefficients.size() * sizeof(GLfloat), normal_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(1);
+
+    glGenBuffers(1, &VBO_uv);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_uv);
+    glBufferData(GL_ARRAY_BUFFER, texture_coefficients.size() * sizeof(GLfloat), texture_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(2);
+
+    glGenBuffers(1, &EBO);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+
+    glBindVertexArray(0);
+
+    SceneObject obj;
+    obj.name = name;
+    obj.first_index = 0;
+    obj.num_indices = indices.size();
+    obj.rendering_mode = GL_TRIANGLES;
+    obj.vertex_array_object_id = VAO;
+    obj.bbox_min = bbox_min;
+    obj.bbox_max = bbox_max;
+    obj.tris = positions;
+    g_VirtualScene[name] = obj;
+}
+
+// Gera uma pirâmide irregular com pontas e arestas suavizadas e adiciona em g_VirtualScene.
+void BuildIrregularPyramidRockAndAddToVirtualScene(
+    const char *name,
+    float base_radius,
+    float height,
+    bool invertida,
+    float noise_amp ,
+    float tip_roundness ,
+    float seed ,
+    int sides ) // 6 a 8 lados dá um visual ótimo de pedra irregular
+{
+    if (sides < 4) sides = 4;
+    const float PI = 3.14159265358979323846f;
+
+    // 3 camadas simples: 0 = base de baixo, 1 = meio (suaviza o corpo), 2 = topo
+    // Cada camada tem (altura_relativa, raio_relativo)
+    float t_y[3] = {0.0f, 0.55f, 1.0f};
+    float t_r[3];
+
+    if (!invertida)
+    {
+        t_r[0] = 1.0f;                                  // base larga
+        t_r[1] = 0.58f;                                 // meio
+        t_r[2] = tip_roundness;                         // ponta suavizada (chanfrada)
+    }
+    else
+    {
+        t_r[0] = tip_roundness;                         // ponta suavizada embaixo
+        t_r[1] = 0.58f;                                 // meio
+        t_r[2] = 1.0f;                                  // base larga em cima
+    }
+
+    // Deslocamento sutil da ponta para não ficar simétrica
+    glm::vec2 tip_shift(
+        noise_amp * 0.8f * sinf(seed * 1.7f),
+        noise_amp * 0.8f * cosf(seed * 2.3f)
+    );
+
+    glm::vec3 ring[3][16]; // suporta até 16 lados
+    if (sides > 16) sides = 16;
+
+    for (int layer = 0; layer < 3; ++layer)
+    {
+        float y = t_y[layer] * height;
+        float shift_factor = invertida ? (1.0f - t_y[layer]) : t_y[layer];
+
+        for (int i = 0; i < sides; ++i)
+        {
+            float ang = (2.0f * PI * i) / (float)sides;
+
+            // Irregularidade simples por vértice
+            float irreg = 1.0f
+                + 0.20f * sinf(2.0f * ang + seed + layer * 0.9f)
+                + 0.12f * cosf(3.0f * ang - seed * 1.5f);
+
+            float r = base_radius * t_r[layer] * irreg;
+
+            float x = r * cosf(ang) + tip_shift.x * shift_factor;
+            float z = r * sinf(ang) + tip_shift.y * shift_factor;
+            float dy = noise_amp * 0.25f * sinf(ang * 2.0f + seed + layer);
+
+            // Não deixa a base afundar abaixo de y = 0
+            float final_y = (layer == 0) ? 0.0f : (y + dy);
+
+            ring[layer][i] = glm::vec3(x, final_y, z);
+        }
+    }
+
+    // Centros das tampas com leve abaulamento para suavizar a ponta
+    glm::vec3 bottom_center(0.0f);
+    glm::vec3 top_center(0.0f);
+    for (int i = 0; i < sides; ++i)
+    {
+        bottom_center += ring[0][i];
+        top_center    += ring[2][i];
+    }
+    bottom_center /= (float)sides;
+    top_center    /= (float)sides;
+
+    if (!invertida)
+        top_center.y += height * 0.06f;    // leve domo na ponta superior
+    else
+        bottom_center.y -= height * 0.04f; // leve domo na ponta inferior
+
+    std::vector<glm::vec3> positions;
+    std::vector<glm::vec2> texcoords;
+    std::vector<GLuint> indices;
+
+    // Adiciona triângulo garantindo que a normal aponte para fora (dir_esperada)
+    auto add_outward_tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c,
+                               glm::vec2 uva, glm::vec2 uvb, glm::vec2 uvc,
+                               glm::vec3 expected_out_dir)
+    {
+        glm::vec3 n = glm::cross(b - a, c - a);
+        if (glm::dot(n, expected_out_dir) < 0.0f)
+        {
+            std::swap(b, c);
+            std::swap(uvb, uvc);
+        }
+        GLuint idx = (GLuint)positions.size();
+        positions.push_back(a); texcoords.push_back(uva);
+        positions.push_back(b); texcoords.push_back(uvb);
+        positions.push_back(c); texcoords.push_back(uvc);
+        indices.push_back(idx);
+        indices.push_back(idx + 1);
+        indices.push_back(idx + 2);
+    };
+
+    // 1. Laterais (2 faixas: base->meio e meio->topo)
+    for (int layer = 0; layer < 2; ++layer)
+    {
+        float v0 = layer * 0.5f;
+        float v1 = (layer + 1) * 0.5f;
+
+        for (int i = 0; i < sides; ++i)
+        {
+            int next = (i + 1) % sides;
+            float u0 = (float)i / sides;
+            float u1 = (float)(i + 1) / sides;
+
+            glm::vec3 p00 = ring[layer][i];
+            glm::vec3 p10 = ring[layer][next];
+            glm::vec3 p11 = ring[layer + 1][next];
+            glm::vec3 p01 = ring[layer + 1][i];
+
+            glm::vec3 mid = (p00 + p10 + p11 + p01) * 0.25f;
+            glm::vec3 outward(mid.x, 0.0f, mid.z);
+
+            add_outward_tri(p00, p10, p11, {u0, v0}, {u1, v0}, {u1, v1}, outward);
+            add_outward_tri(p00, p11, p01, {u0, v0}, {u1, v1}, {u0, v1}, outward);
+        }
+    }
+
+    // 2. Tampa inferior (aponta para -Y)
+    for (int i = 0; i < sides; ++i)
+    {
+        int next = (i + 1) % sides;
+        add_outward_tri(
+            bottom_center, ring[0][i], ring[0][next],
+            {0.5f, 0.5f}, {0.0f, 0.0f}, {1.0f, 0.0f},
+            glm::vec3(0.0f, -1.0f, 0.0f)
+        );
+    }
+
+    // 3. Tampa superior (aponta para +Y)
+    for (int i = 0; i < sides; ++i)
+    {
+        int next = (i + 1) % sides;
+        add_outward_tri(
+            top_center, ring[2][i], ring[2][next],
+            {0.5f, 0.5f}, {0.0f, 1.0f}, {1.0f, 1.0f},
+            glm::vec3(0.0f, 1.0f, 0.0f)
+        );
+    }
+
+    // Normais por triângulo (visual facetado de rocha, sem risco de normal zerada)
+    std::vector<GLfloat> model_coefficients;
+    std::vector<GLfloat> normal_coefficients;
+    std::vector<GLfloat> texture_coefficients;
+
+    glm::vec3 bbox_min( std::numeric_limits<float>::infinity());
+    glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
+
+    for (size_t i = 0; i < positions.size(); i += 3)
+    {
+        glm::vec3 a = positions[i];
+        glm::vec3 b = positions[i + 1];
+        glm::vec3 c = positions[i + 2];
+        glm::vec3 n = glm::normalize(glm::cross(b - a, c - a));
+
+        for (int k = 0; k < 3; ++k)
+        {
+            glm::vec3 p = positions[i + k];
+            glm::vec2 uv = texcoords[i + k];
+
+            bbox_min = glm::min(bbox_min, p);
+            bbox_max = glm::max(bbox_max, p);
+
+            model_coefficients.insert(model_coefficients.end(), {p.x, p.y, p.z, 1.0f});
+            normal_coefficients.insert(normal_coefficients.end(), {n.x, n.y, n.z, 0.0f});
+            texture_coefficients.insert(texture_coefficients.end(), {uv.x, uv.y});
+        }
+    }
+
+    GLuint VAO, VBO_pos, VBO_norm, VBO_uv, EBO;
+    glGenVertexArrays(1, &VAO);
+    glBindVertexArray(VAO);
+
+    glGenBuffers(1, &VBO_pos);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_pos);
+    glBufferData(GL_ARRAY_BUFFER, model_coefficients.size() * sizeof(GLfloat), model_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(0);
+
+    glGenBuffers(1, &VBO_norm);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_norm);
+    glBufferData(GL_ARRAY_BUFFER, normal_coefficients.size() * sizeof(GLfloat), normal_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(1);
+
+    glGenBuffers(1, &VBO_uv);
+    glBindBuffer(GL_ARRAY_BUFFER, VBO_uv);
+    glBufferData(GL_ARRAY_BUFFER, texture_coefficients.size() * sizeof(GLfloat), texture_coefficients.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, (void *)0);
+    glEnableVertexAttribArray(2);
+
+    glGenBuffers(1, &EBO);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+
+    glBindVertexArray(0);
+
+    SceneObject obj;
+    obj.name = name;
+    obj.first_index = 0;
+    obj.num_indices = indices.size();
+    obj.rendering_mode = GL_TRIANGLES;
+    obj.vertex_array_object_id = VAO;
+    obj.bbox_min = bbox_min;
+    obj.bbox_max = bbox_max;
+
+    obj.tris = positions;
+    g_VirtualScene[name] = obj;
 }
 
 // Constrói um cubo (caixa) e adiciona o mesmo na cena virtual
@@ -1468,6 +2418,7 @@ void BuildBoxAndAddToVirtualScene(const char *name)
     g_VirtualScene[name] = obj;
 }
 
+
 // Carrega um Vertex Shader de um arquivo GLSL. Veja definição de LoadShader() abaixo.
 GLuint LoadShader_Vertex(const char *filename)
 {
@@ -1496,6 +2447,117 @@ GLuint LoadShader_Fragment(const char *filename)
     return fragment_shader_id;
 }
 
+// Rocha = caixa de meias-dimensões "half", com cantos/arestas arredondados (raio r)
+// e ruído de amplitude "amp". Os vértices são soldados entre as faces, então as
+// normais ficam suaves também nas arestas.
+void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
+                                   float amp, float freq, float seed, int N)
+{
+    std::vector<int> ids((N + 1) * (N + 1) * (N + 1), -1);
+    std::vector<glm::vec3> P;
+    std::vector<GLuint> indices;
+    glm::vec3 inner = half - glm::vec3(r);
+
+    auto noise = [&](glm::vec3 q)
+    {
+        q = q * freq + glm::vec3(seed, seed * 1.7f, seed * 2.3f);
+        return 0.5f * std::sin(q.x + std::sin(q.z * 1.3f)) * std::sin(q.y * 1.1f + std::sin(q.x * 0.9f))
+             + 0.3f * std::sin(q.z * 2.3f + q.x * 1.7f) * std::sin(q.y * 2.9f - q.z * 1.9f)
+             + 0.2f * std::sin(q.x * 4.7f + q.y * 3.1f) * std::sin(q.z * 5.3f);
+    };
+
+    auto getVertex = [&](const int c[3]) -> GLuint
+    {
+        int key = (c[0] * (N + 1) + c[1]) * (N + 1) + c[2];
+        if (ids[key] >= 0)
+            return (GLuint)ids[key];
+
+        glm::vec3 Q = glm::vec3((float)c[0], (float)c[1], (float)c[2]) / (float)N * 2.0f - glm::vec3(1.0f);
+        Q *= half;
+        glm::vec3 p = glm::clamp(Q, -inner, inner); // ponto mais próximo do "núcleo" da caixa
+        glm::vec3 n = glm::normalize(Q - p);        // direção radial do arredondamento
+        glm::vec3 pos = p + n * r;
+        pos += n * amp * noise(pos);
+
+        P.push_back(pos);
+        ids[key] = (int)P.size() - 1;
+        return (GLuint)ids[key];
+    };
+
+    // 6 faces do cubo subdividido (eixo a, lado 0 ou N)
+    for (int a = 0; a < 3; ++a)
+        for (int s = 0; s <= N; s += N)
+            for (int i = 0; i < N; ++i)
+                for (int j = 0; j < N; ++j)
+                {
+                    GLuint v[4];
+                    int du[4] = {0, 1, 1, 0}, dv[4] = {0, 0, 1, 1};
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        int c[3];
+                        c[a] = s;
+                        c[(a + 1) % 3] = i + du[k];
+                        c[(a + 2) % 3] = j + dv[k];
+                        v[k] = getVertex(c);
+                    }
+                    if (s == N) indices.insert(indices.end(), {v[0], v[1], v[2],  v[0], v[2], v[3]});
+                    else        indices.insert(indices.end(), {v[0], v[2], v[1],  v[0], v[3], v[2]});
+                }
+
+    // Normais suaves: soma das normais das faces em cada vértice
+    std::vector<glm::vec3> Nr(P.size(), glm::vec3(0.0f));
+    for (size_t t = 0; t < indices.size(); t += 3)
+    {
+        glm::vec3 fn = glm::cross(P[indices[t + 1]] - P[indices[t]], P[indices[t + 2]] - P[indices[t]]);
+        for (int k = 0; k < 3; ++k) Nr[indices[t + k]] += fn;
+    }
+
+    std::vector<float> pos, nor, uv;
+    glm::vec3 bmin(1e9f), bmax(-1e9f);
+    for (size_t i = 0; i < P.size(); ++i)
+    {
+        glm::vec3 n = glm::normalize(Nr[i]);
+        pos.insert(pos.end(), {P[i].x, P[i].y, P[i].z, 1.0f});
+        nor.insert(nor.end(), {n.x, n.y, n.z, 0.0f});
+        uv.insert(uv.end(), {(P[i].x + P[i].z) * 0.5f, P[i].y * 0.5f});
+        bmin = glm::min(bmin, P[i]);
+        bmax = glm::max(bmax, P[i]);
+    }
+
+    GLuint vao;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    auto upload = [](const std::vector<float> &data, GLuint location, GLint dims)
+    {
+        GLuint vbo;
+        glGenBuffers(1, &vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+        glVertexAttribPointer(location, dims, GL_FLOAT, GL_FALSE, 0, 0);
+        glEnableVertexAttribArray(location);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    };
+    upload(pos, 0, 4);
+    upload(nor, 1, 4);
+    upload(uv, 2, 2);
+
+    GLuint ebo;
+    glGenBuffers(1, &ebo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+
+    SceneObject obj;
+    obj.name = name;
+    obj.first_index = 0;
+    obj.num_indices = indices.size();
+    obj.rendering_mode = GL_TRIANGLES;
+    obj.vertex_array_object_id = vao;
+    obj.bbox_min = bmin;
+    obj.bbox_max = bmax;
+    for (GLuint i : indices) obj.tris.push_back(P[i]);
+    g_VirtualScene[name] = obj;
+}
 // Função auxilar, utilizada pelas duas funções acima. Carrega código de GPU de
 // um arquivo GLSL e faz sua compilação.
 void LoadShader(const char *filename, GLuint shader_id)
