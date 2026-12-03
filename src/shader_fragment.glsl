@@ -29,9 +29,9 @@ uniform mat4 projection;
 #define CHARACTER_HAT 6
 #define HAND 8
 #define BACKPACK 9
-#define APPLE 12
-#define WALL 11
 #define ROCK 10
+#define WALL 11
+#define APPLE 12
 
 uniform int object_id;
 

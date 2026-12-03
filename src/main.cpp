@@ -66,6 +66,8 @@
 #define CHARACTER_HAT 6
 #define HAND 8
 #define BACKPACK 9
+#define WALL 11
+#define ROCK 10
 #define APPLE 12
 
 // Posição (no referencial do personagem) onde o item aparece na mão direita em
@@ -74,8 +76,7 @@
 #define MAO_3P_Y 2.3f
 #define MAO_3P_Z 0.3f
 
-#define WALL 11
-#define ROCK 10
+
 
 #define GROUND_DEFAULT_SX 200.0f
 #define GROUND_DEFAULT_SY 1.0f
@@ -530,8 +531,10 @@ int main(int argc, char *argv[])
     LoadTextureImage("../../data/BODY.png");         // TextureImage2
     LoadTextureImage("../../data/CLOTHES_MALE.png"); // TextureImage3
     LoadTextureImage("../../data/HEAD.png");         // TextureImage4
-    LoadTextureImage("../../data/aerial_grass_rock_diff_1k.jpg"); // TextureImage5
-    LoadTextureImage("../../data/apple_outer.png");  // TextureImage6
+    LoadTextureImage("../../data/aerial_grass_rock_diff_1k.jpg"); // TextureImage6
+    LoadTextureImage("../../data/apple_outer.png");  // TextureImage 5
+ 
+    
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
 
