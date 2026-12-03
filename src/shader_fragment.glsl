@@ -29,7 +29,9 @@ uniform mat4 projection;
 #define CHARACTER_HAT 6
 #define HAND 8
 #define BACKPACK 9
-#define APPLE 10
+#define ROCK 10
+#define WALL 11
+#define APPLE 12
 
 uniform int object_id;
 
@@ -74,7 +76,7 @@ void main()
     vec4 n = normalize(normal);
 
     // Vetor que define o sentido da fonte de luz em relação ao ponto atual.
-    vec4 l = normalize(vec4(1.0,1.0,0.0,0.0));
+    vec4 l = normalize(vec4(0.3, 0.8, -1.0, 0.0));
 
     // Vetor que define o sentido da câmera em relação ao ponto atual.
     vec4 v = normalize(camera_position - p);
@@ -113,6 +115,17 @@ void main()
 
 		// Obtemos a refletância difusa a partir da leitura da imagem TextureImage0
 		Kd0 = texture(TextureImage0, vec2(U,V)).rgb;
+    } 
+    else if ( object_id == WALL )
+    {
+        // Cinza escuro com variação da textura de rocha, projetada em coordenadas
+        // de mundo para não esticar numa parede de 200 unidades de largura.
+        vec2 uv;
+        if (abs(n.z) > 0.5)      uv = p.xy / 12.0;  // faces da frente e de trás
+        else if (abs(n.x) > 0.5) uv = p.zy / 12.0;  // faces laterais
+        else                     uv = p.xz / 12.0;  // topo
+        float detalhe = texture(TextureImage1, fract(uv)).r;
+        Kd0 = vec3(0.15) * (0.5 + detalhe);
     }
     else if ( object_id == BUNNY )
     {
@@ -140,14 +153,37 @@ void main()
 		// Obtemos a refletância difusa a partir da leitura da imagem TextureImage0
 		Kd0 = texture(TextureImage0, vec2(U,V)).rgb;
     }
+    else if ( object_id == ROCK )
+    {
+        vec3 nn = normalize(n.xyz);
+
+        // Projeção em coordenadas de MUNDO (triplanar): não estica nem distorce,
+        // mesmo com as escalas diferentes por eixo das suas rochas.
+        const float TILE = 12.0;  // tamanho (em unidades do mundo) de uma repetição da textura
+        vec3 w = pow(abs(nn), vec3(4.0));
+        w /= (w.x + w.y + w.z);
+
+        vec3 rockX = texture(TextureImage1, fract(p.zy / TILE)).rgb;
+        vec3 rockY = texture(TextureImage1, fract(p.xz / TILE)).rgb;
+        vec3 rockZ = texture(TextureImage1, fract(p.xy / TILE)).rgb;
+        vec3 rock  = rockX * w.x + rockY * w.y + rockZ * w.z;
+
+        vec3 grass = texture(TextureImage5, fract(p.xz / 8.0)).rgb;
+        float g = dot(grass, vec3(0.33));          // brilho da grama (mantém o detalhe da textura)
+        grass = vec3(1.0, 0.45, 0.08) * g * 1.8;   // laranja
+
+        // Grama só onde a superfície aponta para cima; a luminância da rocha
+        // "rasga" a borda para ela não ficar uma linha reta.
+        float lum  = dot(rock, vec3(0.33));
+        float topo = smoothstep(0.40, 0.65, nn.y + (lum - 0.3) * 0.5);
+        Kd0 = mix(rock, grass, topo);
+    }
     else if ( object_id == PLANE )
     {
-        // Coordenadas de textura do plano, obtidas do arquivo OBJ.
-        U = texcoords.x;
-        V = texcoords.y;
-
-		// Obtemos a refletância difusa a partir da leitura da imagem TextureImage1
-		Kd0 = texture(TextureImage1, vec2(U,V)).rgb;
+        vec2 uv = fract(p.xz / 8.0);   // coordenadas de mundo: não estica no chão de 200x200
+        vec3 grass = texture(TextureImage5, uv).rgb;
+        float g = dot(grass, vec3(0.33));
+        Kd0 = vec3(1.0, 0.45, 0.08) * g * 1.8;   // mesmo laranja das rochas
     }  else if ( object_id == CHARACTER_BODY ) {
         // Coordenadas de textura do personagem, obtidas do arquivo OBJ.
         U = texcoords.x;
