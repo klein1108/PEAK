@@ -13,14 +13,12 @@
 #include <stdexcept>
 #include <algorithm>
 
-
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
 #include <glm/gtc/type_ptr.hpp>
-
 
 #include <tiny_obj_loader.h>
 
@@ -29,6 +27,7 @@
 #include "utils.h"
 #include "matrices.h"
 #include "backpack.h"
+#include "food.h"
 #include "hand_itens.h"
 #include "character.h"
 #include "health.h"
@@ -407,41 +406,7 @@ HudVida hudVida;
 
 Camera camera;
 
-void MostrarMensagem(const std::string &msg);
-
-// ---- Maçã comestível (por enquanto só no chão) ----
-struct MacaMundo
-{
-    glm::vec3 pos = glm::vec3(2.0f, 0.0f, 2.0f);
-    bool existe = true;
-    float recuperaFome = 25.0f; // pontos de fome removidos ao comer
-    float alcance = 4.5f;       // distância horizontal máxima do jogador
-    float cosMira = 0.80f;      // cone de mira (cos de ~37 graus)
-};
-MacaMundo g_Maca;
-
-// Jogador perto da maçã E olhando para ela (vale para 1ª e 3ª pessoa).
-bool MacaMirada()
-{
-    if (!g_Maca.existe || player.escalando)
-        return false;
-    float dx = g_Maca.pos.x - player.posX;
-    float dz = g_Maca.pos.z - player.posZ;
-    float dist = std::sqrt(dx * dx + dz * dz);
-    if (dist > g_Maca.alcance || std::fabs(player.posY - g_Maca.pos.y) > 4.0f)
-        return false;
-    if (dist < 1.2f) // colado nela: não exige mira precisa
-        return true;
-    float fx = std::sin(g_CameraTheta), fz = std::cos(g_CameraTheta);
-    return (dx * fx + dz * fz) / dist >= g_Maca.cosMira;
-}
-
-void ComerMaca()
-{
-    g_Maca.existe = false;
-    vida.comer(g_Maca.recuperaFome);
-    MostrarMensagem("Comeu a maca");
-}
+SistemaMacas sistemaMacas;
 
 float tempoAnterior = (float)glfwGetTime();
 
@@ -531,7 +496,6 @@ int main(int argc, char *argv[])
 
     // Carregamos os shaders de vértices e de fragmentos que serão utilizados
     // para renderização. Veja slides 180-200 do documento Aula_03_Rendering_Pipeline_Grafico.pdf.
-    //
     LoadShadersFromFiles();
 
     // Carregamos duas imagens para serem utilizadas como textura
@@ -542,8 +506,8 @@ int main(int argc, char *argv[])
     LoadTextureImage("../../data/BODY.png");                      // TextureImage2
     LoadTextureImage("../../data/CLOTHES_MALE.png");              // TextureImage3
     LoadTextureImage("../../data/HEAD.png");                      // TextureImage4
-    LoadTextureImage("../../data/aerial_grass_rock_diff_1k.jpg"); // TextureImage6
-    LoadTextureImage("../../data/apple_outer.png");               // TextureImage 5
+    LoadTextureImage("../../data/aerial_grass_rock_diff_1k.jpg"); // TextureImage5
+    LoadTextureImage("../../data/apple_outer.png");               // TextureImage6
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
 
@@ -602,6 +566,38 @@ int main(int argc, char *argv[])
     // Construímos as caixas envolventes (colliders) das rochas, para serem utilizadas na detecção de colisões
     BuildRockColliders();
 
+    // Espalha as maçãs pelo chão (y = 0)
+    {
+        float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
+        const float margem = 3.0f;
+
+        auto livre = [&](const glm::vec3 &p) -> bool
+        {
+            if (std::hypot(p.x - player.posX, p.z - player.posZ) < 8.0f)
+                return false;
+            for (const RockObject &r : g_Rocks)
+            {
+                if (r.bmin.y > 3.0f)
+                    continue;
+                if (p.x > r.bmin.x - margem && p.x < r.bmax.x + margem &&
+                    p.z > r.bmin.z - margem && p.z < r.bmax.z + margem)
+                    return false;
+            }
+            for (const BoxObject &b : g_Boxes)
+            {
+                if (b.pos.y > 3.0f)
+                    continue;
+                if (std::fabs(p.x - b.pos.x) < b.scale.x / 2 + margem &&
+                    std::fabs(p.z - b.pos.z) < b.scale.z / 2 + margem)
+                    return false;
+            }
+            return true;
+        };
+
+        sistemaMacas.espalhar(15, 0.9f * (GROUND_DEFAULT_SX * 0.5f), 0.9f * (GROUND_DEFAULT_SZ * 0.5f), 12.0f, chaoMaca, livre);
+        printf("Macas criadas: %d\n", (int)sistemaMacas.macas.size());
+    }
+
     // teste temporario
     for (const char *n : {"the_peakchar_body", "the_peakchar_head", "the_peakchar_hat"})
     {
@@ -633,7 +629,6 @@ int main(int argc, char *argv[])
     // Ficamos em um loop infinito, renderizando, até que o usuário feche a janela
     while (!glfwWindowShouldClose(window))
     {
-
         // CALCULA DELTA TIME
         float tempoAtual = (float)glfwGetTime();
         float deltaT = tempoAtual - tempoAnterior;
@@ -676,65 +671,35 @@ int main(int argc, char *argv[])
         glm::mat4 view = Matrix_Camera_View(camera.position_c, camera.view_vector, camera.up_vector);
 
         // Aqui executamos as operações de renderização
-
-        // Definimos a cor do "fundo" do framebuffer como branco.  Tal cor é
-        // definida como coeficientes RGBA: Red, Green, Blue, Alpha; isto é:
-        // Vermelho, Verde, Azul, Alpha (valor de transparência).
-        // Conversaremos sobre sistemas de cores nas aulas de Modelos de Iluminação.
-        //
-        //           R     G     B     A
         glClearColor(0.9f, 0.9f, 1.0f, 1.0f);
-
-        // "Pintamos" todos os pixels do framebuffer com a cor definida acima,
-        // e também resetamos todos os pixels do Z-buffer (depth buffer).
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        // Pedimos para a GPU utilizar o programa de GPU criado acima (contendo
-        // os shaders de vértice e fragmentos).
         glUseProgram(g_GpuProgramID);
 
-        // Computamos a posição da câmera utilizando coordenadas esféricas.  As
-        // variáveis g_CameraDistance, g_CameraPhi, e g_CameraTheta são
-        // controladas pelo mouse do usuário. Veja as funções CursorPosCallback()
-        // e ScrollCallback().
         float r = g_CameraDistance;
         float y = r * sin(g_CameraPhi);
         float z = r * cos(g_CameraPhi) * cos(g_CameraTheta);
         float x = r * cos(g_CameraPhi) * sin(g_CameraTheta);
 
-        // Abaixo definimos as varáveis que efetivamente definem a câmera virtual.
-        // Veja slides 195-227 e 229-234 do documento Aula_08_Sistemas_de_Coordenadas.pdf.
-        glm::vec4 camera_position_c = glm::vec4(x, y, z, 1.0f);             // Ponto "c", centro da câmera
-        glm::vec4 camera_lookat_l = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);      // Ponto "l", para onde a câmera (look-at) estará sempre olhando
-        glm::vec4 camera_view_vector = camera_lookat_l - camera_position_c; // Vetor "view", sentido para onde a câmera está virada
-        glm::vec4 camera_up_vector = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);     // Vetor "up" fixado para apontar para o "céu" (eito Y global)
+        glm::vec4 camera_position_c = glm::vec4(x, y, z, 1.0f);
+        glm::vec4 camera_lookat_l = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+        glm::vec4 camera_view_vector = camera_lookat_l - camera_position_c;
+        glm::vec4 camera_up_vector = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
 
-        // Computamos a matriz "View" utilizando os parâmetros da câmera para
-        // definir o sistema de coordenadas da câmera.  Veja slides 2-14, 184-190 e 236-242 do documento Aula_08_Sistemas_de_Coordenadas.pdf.
         glm::mat4 cam = Matrix_Camera_View(camera_position_c, camera_view_vector, camera_up_vector);
 
-        // Agora computamos a matriz de Projeção.
         glm::mat4 projection;
 
-        // Note que, no sistema de coordenadas da câmera, os planos near e far
-        // estão no sentido negativo! Veja slides 176-204 do documento Aula_09_Projecoes.pdf.
-        float nearplane = -0.1f;  // Posição do "near plane"
-        float farplane = -500.0f; // Posição do "far plane"
+        float nearplane = -0.1f;
+        float farplane = -500.0f;
 
         if (g_UsePerspectiveProjection)
         {
-            // Projeção Perspectiva.
-            // Para definição do field of view (FOV), veja slides 205-215 do documento Aula_09_Projecoes.pdf.
-            float field_of_view = 3.141592 / 3.0f; // 90 graus
+            float field_of_view = 3.141592 / 3.0f;
             projection = Matrix_Perspective(field_of_view, g_ScreenRatio, nearplane, farplane);
         }
         else
         {
-            // Projeção Ortográfica.
-            // Para definição dos valores l, r, b, t ("left", "right", "bottom", "top"),
-            // PARA PROJEÇÃO ORTOGRÁFICA veja slides 219-224 do documento Aula_09_Projecoes.pdf.
-            // Para simular um "zoom" ortográfico, computamos o valor de "t"
-            // utilizando a variável g_CameraDistance.
             float t = 1.5f * g_CameraDistance / 2.5f;
             float b = -t;
             float r = t * g_ScreenRatio;
@@ -742,11 +707,8 @@ int main(int argc, char *argv[])
             projection = Matrix_Orthographic(l, r, b, t, nearplane, farplane);
         }
 
-        glm::mat4 model = Matrix_Identity(); // Transformação identidade de modelagem
+        glm::mat4 model = Matrix_Identity();
 
-        // Enviamos as matrizes "view" e "projection" para a placa de vídeo
-        // (GPU). Veja o arquivo "shader_vertex.glsl", onde estas são
-        // efetivamente aplicadas em todos os pontos.
         glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
 
@@ -759,15 +721,10 @@ int main(int argc, char *argv[])
         glUniform1i(g_object_id_uniform, PLANE);
         DrawVirtualObject("the_plane");
 
-        // Criamos uma nova matriz para o personagem (sem a escala gigante do chão)
-        // Se o chão estiver em Y = 0.0f, você pode precisar subir o personagem um pouco no eixo Y
-        // para ele não ficar enterrado pela metade (ex: Matrix_Translate(0.0f, 1.0f, 0.0f))
-
         const float OFFSET_MODELO = 0.0f;
 
         float anguloCorpo = g_CameraTheta + OFFSET_MODELO;
 
-        // escalar não move o  corpo, fica virado para a parede
         if (player.escalando)
             anguloCorpo = atan2f(-player.paredeNX, -player.paredeNZ) + OFFSET_MODELO;
 
@@ -791,7 +748,6 @@ int main(int argc, char *argv[])
             glUniform1i(g_object_id_uniform, CHARACTER_HAT);
             DrawVirtualObject("the_peakchar_hat");
 
-            // Item segurado na mão direita (cubo colorido provisório)
             if (const Item *it = maos.itemAtual())
                 DesenharItemMao(*it, model_personagem *
                                          Matrix_Translate(MAO_3P_X, MAO_3P_Y, MAO_3P_Z) *
@@ -800,31 +756,24 @@ int main(int argc, char *argv[])
         }
         else
         {
-            // Mãos desenhadas "por cima" da cena, para não atravessarem paredes
             glClear(GL_DEPTH_BUFFER_BIT);
 
-            // Referencial da câmera: +Z = para onde ela olha, +X = esquerda do jogador
             glm::mat4 base =
                 Matrix_Translate(camera.position_c.x, camera.position_c.y, camera.position_c.z) *
                 Matrix_Rotate_Y(g_CameraTheta) *
                 Matrix_Rotate_X(-g_CameraPhi);
 
-            // O hand1.obj está fora da origem; este vetor leva o centro dele para (0,0,0)
             glm::mat4 centraliza = Matrix_Translate(1.5f, -2.6f, 0.62f);
 
-            // Animação de subida: mãos se alternam enquanto o jogador sobe
             float anim = 0.0f;
             if (player.escalando)
                 anim = sinf((float)glfwGetTime() * 6.0f) * 0.25f;
 
             glUniform1i(g_object_id_uniform, HAND);
 
-            const float ANGULO_MAO = 1.5708f; // +90°
-
-            // Fator de escala para ajustar o tamanho das mãos (valores menores que 1.0 diminuem o tamanho)
+            const float ANGULO_MAO = 1.5708f;
             float escalaMao = 0.7f;
 
-            // Mão direita
             glm::mat4 maoD = base *
                              Matrix_Translate(-0.6f, -0.5f + anim, 1.0f) *
                              Matrix_Rotate_Y(ANGULO_MAO) *
@@ -833,18 +782,16 @@ int main(int argc, char *argv[])
             glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(maoD));
             DrawVirtualObject("BODY.004");
 
-            // Mão esquerda (combina o espelhamento em X com a redução de escala)
             glm::mat4 maoE = base *
                              Matrix_Translate(0.6f, -0.5f - anim, 1.0f) *
                              Matrix_Scale(-escalaMao, escalaMao, escalaMao) *
                              Matrix_Rotate_Y(ANGULO_MAO) *
                              centraliza;
             glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(maoE));
-            glFrontFace(GL_CW); // espelhar inverte a ordem dos vértices; sem isso o culling some com a mão
+            glFrontFace(GL_CW);
             DrawVirtualObject("BODY.004");
             glFrontFace(GL_CCW);
 
-            // Item segurado na mão direita (cubo colorido provisório)
             if (const Item *it = maos.itemAtual())
                 DesenharItemMao(*it, base *
                                          Matrix_Translate(-0.6f, -0.35f + anim, 1.3f) *
@@ -852,12 +799,8 @@ int main(int argc, char *argv[])
                                          Matrix_Scale(0.35f, 0.35f, 0.35f) *
                                          Matrix_Translate(0.0f, -0.5f, 0.0f));
         }
+
         // Desenhamos as rochas
-        const char *rocks[5] = {
-            "rock_A", "rock_B", "rock_C", "rock_D", "rock_E"};
-
-        glUniform1i(g_object_id_uniform, ROCK);
-
         glUniform1i(g_object_id_uniform, ROCK);
 
         for (const RockObject &r : g_Rocks)
@@ -888,7 +831,7 @@ int main(int argc, char *argv[])
             else if (!camera.isPrimeiraPessoa)
                 modelMochila = mochila.modeloEquipada(model_personagem);
             else
-                desenhaMochila = false; // em primeira pessoa não aparece nas costas
+                desenhaMochila = false;
 
             if (desenhaMochila)
             {
@@ -899,50 +842,18 @@ int main(int argc, char *argv[])
             }
         }
 
-        // Desenhando a maçã (some depois de comida)
-        if (g_Maca.existe)
-        {
-            glUniform1i(g_object_id_uniform, APPLE);
-            float escalaMaca = 50.0f;
-            glm::mat4 model_apple =
-                Matrix_Translate(g_Maca.pos.x, player.alturaChao, g_Maca.pos.z) *
-                Matrix_Scale(escalaMaca, escalaMaca, escalaMaca);
-            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_apple));
-            DrawVirtualObject("apple_whole");
-        }
+        // Desenhando as maçãs (delegado para food.h)
+        sistemaMacas.desenhar(g_model_uniform, g_object_id_uniform, APPLE, "apple_whole", DrawVirtualObject);
 
-        // (Euler / Projection eram texto de debug do laboratório e cobriam a barra de vida)
-        // Imprimimos na informação sobre a matriz de projeção sendo utilizada.
-
-        // Imprimimos na tela informação sobre o número de quadros renderizados
-        // por segundo (frames per second).
         TextRendering_ShowFramesPerSecond(window);
-
-        // HUD de vida + estamina (estilo PEAK)
         hudVida.desenhar(window, vida, deltaT);
-
-        // HUD de itens: barra de itens (mãos/mochila) + roda da mochila
         hudItens.desenhar(window, hudVida, maos, mochila, menuMochila);
 
-        // O framebuffer onde OpenGL executa as operações de renderização não
-        // é o mesmo que está sendo mostrado para o usuário, caso contrário
-        // seria possível ver artefatos conhecidos como "screen tearing". A
-        // chamada abaixo faz a troca dos buffers, mostrando para o usuário
-        // tudo que foi renderizado pelas funções acima.
-        // Veja o link: https://en.wikipedia.org/w/index.php?title=Multiple_buffering&oldid=793452829#Double_buffering_in_computer_graphics
         glfwSwapBuffers(window);
-
-        // Verificamos com o sistema operacional se houve alguma interação do
-        // usuário (teclado, mouse, ...). Caso positivo, as funções de callback
-        // definidas anteriormente usando glfwSet*Callback() serão chamadas
-        // pela biblioteca GLFW.
         glfwPollEvents();
     }
 
-    // Finalizamos o uso dos recursos do sistema operacional
     glfwTerminate();
-
-    // Fim do programa
     return 0;
 }
 
@@ -951,7 +862,6 @@ void LoadTextureImage(const char *filename)
 {
     printf("Carregando imagem \"%s\"... ", filename);
 
-    // Primeiro fazemos a leitura da imagem do disco
     stbi_set_flip_vertically_on_load(true);
     int width;
     int height;
@@ -966,21 +876,17 @@ void LoadTextureImage(const char *filename)
 
     printf("OK (%dx%d).\n", width, height);
 
-    // Agora criamos objetos na GPU com OpenGL para armazenar a textura
     GLuint texture_id;
     GLuint sampler_id;
     glGenTextures(1, &texture_id);
     glGenSamplers(1, &sampler_id);
 
-    // Veja slides 95-96 do documento Aula_20_Mapeamento_de_Texturas.pdf
     glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glSamplerParameteri(sampler_id, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    // Parâmetros de amostragem da textura.
     glSamplerParameteri(sampler_id, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glSamplerParameteri(sampler_id, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    // Agora enviamos a imagem lida do disco para a GPU
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
@@ -998,40 +904,24 @@ void LoadTextureImage(const char *filename)
     g_NumLoadedTextures += 1;
 }
 
-// Função que desenha um objeto armazenado em g_VirtualScene. Veja definição
-// dos objetos na função BuildTrianglesAndAddToVirtualScene().
 void DrawVirtualObject(const char *object_name)
 {
-    // "Ligamos" o VAO. Informamos que queremos utilizar os atributos de
-    // vértices apontados pelo VAO criado pela função BuildTrianglesAndAddToVirtualScene(). Veja
-    // comentários detalhados dentro da definição de BuildTrianglesAndAddToVirtualScene().
     glBindVertexArray(g_VirtualScene[object_name].vertex_array_object_id);
 
-    // Setamos as variáveis "bbox_min" e "bbox_max" do fragment shader
-    // com os parâmetros da axis-aligned bounding box (AABB) do modelo.
     glm::vec3 bbox_min = g_VirtualScene[object_name].bbox_min;
     glm::vec3 bbox_max = g_VirtualScene[object_name].bbox_max;
     glUniform4f(g_bbox_min_uniform, bbox_min.x, bbox_min.y, bbox_min.z, 1.0f);
     glUniform4f(g_bbox_max_uniform, bbox_max.x, bbox_max.y, bbox_max.z, 1.0f);
 
-    // Pedimos para a GPU rasterizar os vértices dos eixos XYZ
-    // apontados pelo VAO como linhas. Veja a definição de
-    // g_VirtualScene[""] dentro da função BuildTrianglesAndAddToVirtualScene(), e veja
-    // a documentação da função glDrawElements() em
-    // http://docs.gl/gl3/glDrawElements.
     glDrawElements(
         g_VirtualScene[object_name].rendering_mode,
         g_VirtualScene[object_name].num_indices,
         GL_UNSIGNED_INT,
         (void *)(g_VirtualScene[object_name].first_index * sizeof(GLuint)));
 
-    // "Desligamos" o VAO, evitando assim que operações posteriores venham a
-    // alterar o mesmo. Isso evita bugs.
     glBindVertexArray(0);
 }
 
-// Desenha um objeto de g_VirtualScene trecho a trecho, enviando a cor Kd de
-// cada material no uniform "material_kd". Usado pela mochila.
 void DrawVirtualObjectMaterials(const char *object_name)
 {
     SceneObject &o = g_VirtualScene[object_name];
@@ -1054,70 +944,40 @@ void DrawVirtualObjectMaterials(const char *object_name)
     glBindVertexArray(0);
 }
 
-// Função que carrega os shaders de vértices e de fragmentos que serão
-// utilizados para renderização. Veja slides 180-200 do documento Aula_03_Rendering_Pipeline_Grafico.pdf.
-//
 void LoadShadersFromFiles()
 {
-    // Note que o caminho para os arquivos "shader_vertex.glsl" e
-    // "shader_fragment.glsl" estão fixados, sendo que assumimos a existência
-    // da seguinte estrutura no sistema de arquivos:
-    //
-    //    + FCG_Lab_01/
-    //    |
-    //    +--+ bin/
-    //    |  |
-    //    |  +--+ Release/  (ou Debug/ ou Linux/)
-    //    |     |
-    //    |     o-- main.exe
-    //    |
-    //    +--+ src/
-    //       |
-    //       o-- shader_vertex.glsl
-    //       |
-    //       o-- shader_fragment.glsl
-    //
     GLuint vertex_shader_id = LoadShader_Vertex("../../src/shader_vertex.glsl");
     GLuint fragment_shader_id = LoadShader_Fragment("../../src/shader_fragment.glsl");
 
-    // Deletamos o programa de GPU anterior, caso ele exista.
     if (g_GpuProgramID != 0)
         glDeleteProgram(g_GpuProgramID);
 
-    // Criamos um programa de GPU utilizando os shaders carregados acima.
     g_GpuProgramID = CreateGpuProgram(vertex_shader_id, fragment_shader_id);
 
-    // Buscamos o endereço das variáveis definidas dentro do Vertex Shader.
-    // Utilizaremos estas variáveis para enviar dados para a placa de vídeo
-    // (GPU)! Veja arquivo "shader_vertex.glsl" e "shader_fragment.glsl".
-    g_model_uniform = glGetUniformLocation(g_GpuProgramID, "model");           // Variável da matriz "model"
-    g_view_uniform = glGetUniformLocation(g_GpuProgramID, "view");             // Variável da matriz "view" em shader_vertex.glsl
-    g_projection_uniform = glGetUniformLocation(g_GpuProgramID, "projection"); // Variável da matriz "projection" em shader_vertex.glsl
-    g_object_id_uniform = glGetUniformLocation(g_GpuProgramID, "object_id");   // Variável "object_id" em shader_fragment.glsl
+    g_model_uniform = glGetUniformLocation(g_GpuProgramID, "model");
+    g_view_uniform = glGetUniformLocation(g_GpuProgramID, "view");
+    g_projection_uniform = glGetUniformLocation(g_GpuProgramID, "projection");
+    g_object_id_uniform = glGetUniformLocation(g_GpuProgramID, "object_id");
     g_bbox_min_uniform = glGetUniformLocation(g_GpuProgramID, "bbox_min");
     g_bbox_max_uniform = glGetUniformLocation(g_GpuProgramID, "bbox_max");
     g_material_kd_uniform = glGetUniformLocation(g_GpuProgramID, "material_kd");
 
-    // Variáveis em "shader_fragment.glsl" para acesso das imagens de textura
     glUseProgram(g_GpuProgramID);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage1"), 1);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage2"), 2);
-
-    // ADICIONANDO TEXTURAS DO PERSOANGEM
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage3"), 3);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage4"), 4);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage5"), 5);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage6"), 6);
     glUseProgram(0);
 }
 
-// Função que pega a matriz M e guarda a mesma no topo da pilha
 void PushMatrix(glm::mat4 M)
 {
     g_MatrixStack.push(M);
 }
 
-// Função que remove a matriz atualmente no topo da pilha e armazena a mesma na variável M
 void PopMatrix(glm::mat4 &M)
 {
     if (g_MatrixStack.empty())
@@ -1131,19 +991,11 @@ void PopMatrix(glm::mat4 &M)
     }
 }
 
-// Função que computa as normais de um ObjModel, caso elas não tenham sido
-// especificadas dentro do arquivo ".obj"
 void ComputeNormals(ObjModel *model)
 {
     if (!model->attrib.normals.empty())
         return;
 
-    // Primeiro computamos as normais para todos os TRIÂNGULOS.
-    // Segundo, computamos as normais dos VÉRTICES através do método proposto
-    // por Gouraud, onde a normal de cada vértice vai ser a média das normais de
-    // todas as faces que compartilham este vértice e que pertencem ao mesmo "smoothing group".
-
-    // Obtemos a lista dos smoothing groups que existem no objeto
     std::set<unsigned int> sgroup_ids;
     for (size_t shape = 0; shape < model->shapes.size(); ++shape)
     {
@@ -1163,13 +1015,11 @@ void ComputeNormals(ObjModel *model)
     size_t num_vertices = model->attrib.vertices.size() / 3;
     model->attrib.normals.reserve(3 * num_vertices);
 
-    // Processamos um smoothing group por vez
     for (const unsigned int &sgroup : sgroup_ids)
     {
         std::vector<int> num_triangles_per_vertex(num_vertices, 0);
         std::vector<glm::vec4> vertex_normals(num_vertices, glm::vec4(0.0f, 0.0f, 0.0f, 0.0f));
 
-        // Acumulamos as normais dos vértices de todos triângulos deste smoothing group
         for (size_t shape = 0; shape < model->shapes.size(); ++shape)
         {
             size_t num_triangles = model->shapes[shape].mesh.num_face_vertices.size();
@@ -1206,7 +1056,6 @@ void ComputeNormals(ObjModel *model)
             }
         }
 
-        // Computamos a média das normais acumuladas
         std::vector<size_t> normal_indices(num_vertices, 0);
 
         for (size_t vertex_index = 0; vertex_index < vertex_normals.size(); ++vertex_index)
@@ -1225,7 +1074,6 @@ void ComputeNormals(ObjModel *model)
             normal_indices[vertex_index] = normal_index;
         }
 
-        // Escrevemos os índices das normais para os vértices dos triângulos deste smoothing group
         for (size_t shape = 0; shape < model->shapes.size(); ++shape)
         {
             size_t num_triangles = model->shapes[shape].mesh.num_face_vertices.size();
@@ -1248,7 +1096,6 @@ void ComputeNormals(ObjModel *model)
     }
 }
 
-// Constrói triângulos para futura renderização a partir de um ObjModel.
 void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
 {
     GLuint vertex_array_object_id;
@@ -1265,18 +1112,12 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
         size_t first_index = indices.size();
         size_t num_triangles = model->shapes[shape].mesh.num_face_vertices.size();
 
-        // Em 2026-05-18, corrigido bug encontrado pelo aluno Arthur Prediger:
-        // std::numeric_limits<float>::min() retorna o menor valor positivo
-        // normalizado representável, não o menor valor possível (negativo). Para
-        // inicializar o limite máximo da bounding box com um valor "muito
-        // pequeno", deve ser usado std::numeric_limits<float>::lowest()
         const float minval = std::numeric_limits<float>::lowest();
         const float maxval = std::numeric_limits<float>::max();
 
         glm::vec3 bbox_min = glm::vec3(maxval, maxval, maxval);
         glm::vec3 bbox_max = glm::vec3(minval, minval, minval);
 
-        // Trechos do objeto agrupados por material (cor Kd do .mtl)
         std::vector<SubMesh> parts;
         int ultimoMat = -2;
 
@@ -1306,11 +1147,10 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
                 const float vx = model->attrib.vertices[3 * idx.vertex_index + 0];
                 const float vy = model->attrib.vertices[3 * idx.vertex_index + 1];
                 const float vz = model->attrib.vertices[3 * idx.vertex_index + 2];
-                // printf("tri %d vert %d = (%.2f, %.2f, %.2f)\n", (int)triangle, (int)vertex, vx, vy, vz);
-                model_coefficients.push_back(vx);   // X
-                model_coefficients.push_back(vy);   // Y
-                model_coefficients.push_back(vz);   // Z
-                model_coefficients.push_back(1.0f); // W
+                model_coefficients.push_back(vx);
+                model_coefficients.push_back(vy);
+                model_coefficients.push_back(vz);
+                model_coefficients.push_back(1.0f);
 
                 bbox_min.x = std::min(bbox_min.x, vx);
                 bbox_min.y = std::min(bbox_min.y, vy);
@@ -1319,20 +1159,15 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
                 bbox_max.y = std::max(bbox_max.y, vy);
                 bbox_max.z = std::max(bbox_max.z, vz);
 
-                // Inspecionando o código da tinyobjloader, o aluno Bernardo
-                // Sulzbach (2017/1) apontou que a maneira correta de testar se
-                // existem normais e coordenadas de textura no ObjModel é
-                // comparando se o índice retornado é -1. Fazemos isso abaixo.
-
                 if (idx.normal_index != -1)
                 {
                     const float nx = model->attrib.normals[3 * idx.normal_index + 0];
                     const float ny = model->attrib.normals[3 * idx.normal_index + 1];
                     const float nz = model->attrib.normals[3 * idx.normal_index + 2];
-                    normal_coefficients.push_back(nx);   // X
-                    normal_coefficients.push_back(ny);   // Y
-                    normal_coefficients.push_back(nz);   // Z
-                    normal_coefficients.push_back(0.0f); // W
+                    normal_coefficients.push_back(nx);
+                    normal_coefficients.push_back(ny);
+                    normal_coefficients.push_back(nz);
+                    normal_coefficients.push_back(0.0f);
                 }
 
                 if (idx.texcoord_index != -1)
@@ -1349,9 +1184,9 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
 
         SceneObject theobject;
         theobject.name = model->shapes[shape].name;
-        theobject.first_index = first_index;                  // Primeiro índice
-        theobject.num_indices = last_index - first_index + 1; // Número de indices
-        theobject.rendering_mode = GL_TRIANGLES;              // Índices correspondem ao tipo de rasterização GL_TRIANGLES.
+        theobject.first_index = first_index;
+        theobject.num_indices = last_index - first_index + 1;
+        theobject.rendering_mode = GL_TRIANGLES;
         theobject.vertex_array_object_id = vertex_array_object_id;
 
         theobject.bbox_min = bbox_min;
@@ -1366,8 +1201,8 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
     glBindBuffer(GL_ARRAY_BUFFER, VBO_model_coefficients_id);
     glBufferData(GL_ARRAY_BUFFER, model_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
     glBufferSubData(GL_ARRAY_BUFFER, 0, model_coefficients.size() * sizeof(float), model_coefficients.data());
-    GLuint location = 0;            // "(location = 0)" em "shader_vertex.glsl"
-    GLint number_of_dimensions = 4; // vec4 em "shader_vertex.glsl"
+    GLuint location = 0;
+    GLint number_of_dimensions = 4;
     glVertexAttribPointer(location, number_of_dimensions, GL_FLOAT, GL_FALSE, 0, 0);
     glEnableVertexAttribArray(location);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1379,8 +1214,8 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
         glBindBuffer(GL_ARRAY_BUFFER, VBO_normal_coefficients_id);
         glBufferData(GL_ARRAY_BUFFER, normal_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
         glBufferSubData(GL_ARRAY_BUFFER, 0, normal_coefficients.size() * sizeof(float), normal_coefficients.data());
-        location = 1;             // "(location = 1)" em "shader_vertex.glsl"
-        number_of_dimensions = 4; // vec4 em "shader_vertex.glsl"
+        location = 1;
+        number_of_dimensions = 4;
         glVertexAttribPointer(location, number_of_dimensions, GL_FLOAT, GL_FALSE, 0, 0);
         glEnableVertexAttribArray(location);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1393,8 +1228,8 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
         glBindBuffer(GL_ARRAY_BUFFER, VBO_texture_coefficients_id);
         glBufferData(GL_ARRAY_BUFFER, texture_coefficients.size() * sizeof(float), NULL, GL_STATIC_DRAW);
         glBufferSubData(GL_ARRAY_BUFFER, 0, texture_coefficients.size() * sizeof(float), texture_coefficients.data());
-        location = 2;             // "(location = 1)" em "shader_vertex.glsl"
-        number_of_dimensions = 2; // vec2 em "shader_vertex.glsl"
+        location = 2;
+        number_of_dimensions = 2;
         glVertexAttribPointer(location, number_of_dimensions, GL_FLOAT, GL_FALSE, 0, 0);
         glEnableVertexAttribArray(location);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -1403,38 +1238,28 @@ void BuildTrianglesAndAddToVirtualScene(ObjModel *model)
     GLuint indices_id;
     glGenBuffers(1, &indices_id);
 
-    // "Ligamos" o buffer. Note que o tipo agora é GL_ELEMENT_ARRAY_BUFFER.
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices_id);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), NULL, GL_STATIC_DRAW);
     glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, indices.size() * sizeof(GLuint), indices.data());
-    // glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); // XXX Errado!
-    //
 
-    // "Desligamos" o VAO, evitando assim que operações posteriores venham a
-    // alterar o mesmo. Isso evita bugs.
     glBindVertexArray(0);
 }
 
-// Função que resolve colisões entre o jogador e os objetos do tipo BoxObject
 bool ResolvePlayerBoxCollisions(Player &player, float radius, float height)
 {
     bool landed = false;
 
     for (const BoxObject &b : g_Boxes)
     {
-        // calcula intervalo de posicionamento da caixa
         float minX = b.pos.x - b.scale.x / 2, maxX = b.pos.x + b.scale.x / 2;
         float minY = b.pos.y, maxY = b.pos.y + b.scale.y;
         float minZ = b.pos.z - b.scale.z / 2, maxZ = b.pos.z + b.scale.z / 2;
 
-        // calcula intervalo de posicionamento do player
         float pMinY = player.posY, pMaxY = player.posY + height;
 
-        // se o player tiver acima ou embaixo da caixa , desconsidera a colisão para essa caixa
         if (pMaxY <= minY || pMinY >= maxY)
             continue;
 
-        // se o player estiver fora do raio da caixa, desconsidera a colisão para essa caixa
         float cx = std::min(std::max(player.posX, minX), maxX);
         float cz = std::min(std::max(player.posZ, minZ), maxZ);
         float dx = player.posX - cx;
@@ -1444,7 +1269,6 @@ bool ResolvePlayerBoxCollisions(Player &player, float radius, float height)
         if (dist >= radius)
             continue;
 
-        // calcula o vetor normal e a profundidade de penetração
         float nx, nz, penH;
         if (dist > 1e-5f)
         {
@@ -1495,7 +1319,6 @@ bool ResolvePlayerBoxCollisions(Player &player, float radius, float height)
     return landed;
 }
 
-// Função que verifica se o jogador está em contato com uma caixa, para fins de escalada
 static bool ClimbContactWithBox(const BoxObject &b, const Player &p,
                                 float radius, float height, float reach,
                                 ClimbContact &out)
@@ -1560,7 +1383,7 @@ static bool ClimbContactWithBox(const BoxObject &b, const Player &p,
     out.distance = dist;
     return true;
 }
-// Transforma os triângulos de cada rocha para coordenadas de mundo (pos + escala)
+
 void BuildRockColliders()
 {
     for (RockObject &r : g_Rocks)
@@ -1589,7 +1412,6 @@ void BuildRockColliders()
     }
 }
 
-// Ponto do triângulo mais próximo de p
 static glm::vec3 ClosestPointOnTriangle(const glm::vec3 &p, const Tri &t)
 {
     glm::vec3 ab = t.b - t.a, ac = t.c - t.a, ap = p - t.a;
@@ -1623,7 +1445,6 @@ static glm::vec3 ClosestPointOnTriangle(const glm::vec3 &p, const Tri &t)
     return t.a + ab * (vb * denom) + ac * (vc * denom);
 }
 
-// Teste rápido: o jogador está perto da caixa envolvente da rocha?
 static bool PlayerNearRock(const Player &p, const RockObject &r, float radius, float height, float margin)
 {
     return !(p.posX + radius + margin < r.bmin.x || p.posX - radius - margin > r.bmax.x ||
@@ -1631,11 +1452,10 @@ static bool PlayerNearRock(const Player &p, const RockObject &r, float radius, f
              p.posZ + radius + margin < r.bmin.z || p.posZ - radius - margin > r.bmax.z);
 }
 
-// Empurra o jogador para fora das rochas. Retorna true se ele está apoiado em cima de alguma.
 bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
 {
     bool landed = false;
-    const float offs[3] = {radius, height * 0.5f, height - radius}; // pés, meio, cabeça
+    const float offs[3] = {radius, height * 0.5f, height - radius};
 
     for (int iter = 0; iter < 2; ++iter)
         for (const RockObject &r : g_Rocks)
@@ -1656,18 +1476,18 @@ bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
                     glm::vec3 n = d / dist;
                     float pen = radius - dist;
 
-                    if (n.y > 0.7f) // chão / topo da rocha
+                    if (n.y > 0.7f)
                     {
                         p.posY += pen / n.y;
                         landed = true;
                     }
-                    else if (n.y < -0.7f) // teto
+                    else if (n.y < -0.7f)
                     {
                         p.posY -= pen / (-n.y);
                         if (p.velocidadeY > 0.0f)
                             p.velocidadeY = 0.0f;
                     }
-                    else // parede
+                    else
                     {
                         float hl2 = n.x * n.x + n.z * n.z;
                         p.posX += n.x * pen / hl2;
@@ -1678,7 +1498,6 @@ bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
     return landed;
 }
 
-// Contato de escalada com as rochas: só superfícies íngremes (paredes)
 static bool FindRockClimbContact(const Player &p, float radius, float height, ClimbContact &out)
 {
     const float R = radius + CLIMB_REACH;
@@ -1703,7 +1522,7 @@ static bool FindRockClimbContact(const Player &p, float radius, float height, Cl
 
                 float dist = std::sqrt(dist2);
                 glm::vec3 n = d / dist;
-                if (std::fabs(n.y) > 0.7f) // chão ou teto: não dá para se agarrar
+                if (std::fabs(n.y) > 0.7f)
                     continue;
 
                 float hl = std::sqrt(n.x * n.x + n.z * n.z);
@@ -1765,8 +1584,6 @@ void UpdatePlayerClimbState(Player &player, float radius, float height)
     }
 }
 
-// Função que tenta colocar o jogador no topo de uma caixa, caso ele esteja escalando essa caixa.
-// True se jogador foi colocado no topo , false caso contrário
 bool TryMantleOnTopOfBoxes(Player &player, float radius, float height)
 {
     if (!player.escalando)
@@ -1797,7 +1614,7 @@ bool TryMantleOnTopOfBoxes(Player &player, float radius, float height)
     }
     return false;
 }
-// Constrói semiesfera irregular (rocha) e adiciona ao g_VirtualScene. A base da semiesfera é plana, e o topo é arredondado. O parâmetro "height_scale" controla a altura da semiesfera, e o parâmetro "noise_amp" controla a irregularidade da superfície.
+
 void BuildHemisphereRockAndAddToVirtualScene(
     const char *name,
     float radius,
@@ -1813,15 +1630,13 @@ void BuildHemisphereRockAndAddToVirtualScene(
         sides = 6;
     const float PI = 3.14159265358979323846f;
 
-    // Grade de (rings + 1) anéis: r = 0 é a base (y = 0), r = rings é o topo
     std::vector<std::vector<glm::vec3>> grid(rings + 1, std::vector<glm::vec3>(sides));
 
     for (int r = 0; r <= rings; ++r)
     {
-        float t = (float)r / (float)rings; // 0 (base) -> 1 (polo superior)
-        float phi = t * (PI * 0.5f);       // 0 -> pi/2
+        float t = (float)r / (float)rings;
+        float phi = t * (PI * 0.5f);
 
-        // Perfil da semiesfera (último anel fecha próximo ao polo com pequena calota suavizada)
         float ring_r = (r == rings) ? (radius * 0.08f) : (radius * cosf(phi));
         float base_y = radius * height_scale * sinf(phi);
 
@@ -1829,7 +1644,6 @@ void BuildHemisphereRockAndAddToVirtualScene(
         {
             float theta = (2.0f * PI * s) / (float)sides;
 
-            // Ruído 3D suave para deixar a superfície rochosa e não lisa
             float n1 = sinf(theta * 3.0f + phi * 2.5f + seed * 1.7f);
             float n2 = cosf(theta * 5.0f - phi * 3.0f + seed * 2.3f);
             float n3 = sinf(theta * 2.0f + phi * 4.0f - seed * 1.1f);
@@ -1839,14 +1653,12 @@ void BuildHemisphereRockAndAddToVirtualScene(
             float x = rr * cosf(theta);
             float z = rr * sinf(theta);
 
-            // Base fica em y = 0 para apoiar bem no chão; o resto recebe relevo vertical
             float y = (r == 0) ? 0.0f : (base_y * (1.0f + noise_amp * 0.35f * n2));
 
             grid[r][s] = glm::vec3(x, y, z);
         }
     }
 
-    // Centros das tampas (base plana e topo abaulado)
     glm::vec3 bottom_center(0.0f);
     glm::vec3 top_center(0.0f);
     for (int s = 0; s < sides; ++s)
@@ -1884,7 +1696,6 @@ void BuildHemisphereRockAndAddToVirtualScene(
         indices.push_back(idx + 2);
     };
 
-    // Paredes da cúpula
     for (int r = 0; r < rings; ++r)
     {
         float v0 = (float)r / rings;
@@ -1909,7 +1720,6 @@ void BuildHemisphereRockAndAddToVirtualScene(
         }
     }
 
-    // Tampa inferior (-Y)
     for (int s = 0; s < sides; ++s)
     {
         int next = (s + 1) % sides;
@@ -1918,7 +1728,6 @@ void BuildHemisphereRockAndAddToVirtualScene(
                         glm::vec3(0.0f, -1.0f, 0.0f));
     }
 
-    // Calota superior (+Y)
     for (int s = 0; s < sides; ++s)
     {
         int next = (s + 1) % sides;
@@ -1927,7 +1736,6 @@ void BuildHemisphereRockAndAddToVirtualScene(
                         glm::vec3(0.0f, 1.0f, 0.0f));
     }
 
-    // Monta buffers e adiciona em g_VirtualScene
     std::vector<GLfloat> model_coefficients, normal_coefficients, texture_coefficients;
     glm::vec3 bbox_min(std::numeric_limits<float>::infinity());
     glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
@@ -1988,11 +1796,10 @@ void BuildHemisphereRockAndAddToVirtualScene(
     g_VirtualScene[name] = obj;
 }
 
-// Constrói elipsoide meio pontudo e suavizado (parece uma pedra) e adiciona ao g_VirtualScene. O parâmetro "sharpness" controla o quão pontudo o elipsoide será, e o parâmetro "noise_amp" controla a irregularidade da superfície.
 void BuildPointedEllipsoidRockAndAddToVirtualScene(
     const char *name,
-    glm::vec3 radii, // ex.: {1.2f, 2.4f, 1.0f} -> alongado em Y
-    float sharpness, // 0.0 = elipsoide normal, 0.45 = pontas afinadas suavemente
+    glm::vec3 radii,
+    float sharpness,
     float noise_amp,
     float seed,
     int rings,
@@ -2004,24 +1811,19 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
         sides = 6;
     const float PI = 3.14159265358979323846f;
 
-    // Anéis internos de r = 1 até r = rings - 1 (os polos são fechados suavemente depois)
     int inner_rings = rings - 1;
     std::vector<std::vector<glm::vec3>> grid(inner_rings, std::vector<glm::vec3>(sides));
 
     for (int r = 0; r < inner_rings; ++r)
     {
-        // t vai de -0.92 (polo inferior) até +0.92 (polo superior)
-        float frac = (float)(r + 1) / (float)rings; // (0, 1)
-        float t = -1.0f + 2.0f * frac;              // (-1, +1)
+        float frac = (float)(r + 1) / (float)rings;
+        float t = -1.0f + 2.0f * frac;
 
-        // Perfil elipsoidal: cos(asin(t)) = sqrt(1 - t^2)
         float base_profile = sqrtf(std::max(0.0f, 1.0f - t * t));
 
-        // Afina progressivamente perto das pontas (|t| -> 1) sem criar quina seca
         float pinch = 1.0f - sharpness * powf(fabsf(t), 1.6f);
         float profile = base_profile * std::max(0.15f, pinch);
 
-        // Leve curvatura assimétrica no eixo para parecer pedra natural
         float bend_x = noise_amp * 0.5f * sinf(t * 2.2f + seed);
         float bend_z = noise_amp * 0.5f * cosf(t * 1.9f - seed);
 
@@ -2041,7 +1843,6 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
         }
     }
 
-    // Polos suavizados (não são agulhas; acompanham a curvatura e o bend)
     glm::vec3 bottom_pole(
         noise_amp * 0.5f * sinf(-2.2f + seed),
         -radii.y * (1.0f + sharpness * 0.12f),
@@ -2077,7 +1878,6 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
         indices.push_back(idx + 2);
     };
 
-    // Faixas centrais do elipsoide
     for (int r = 0; r < inner_rings - 1; ++r)
     {
         float v0 = (float)(r + 1) / rings;
@@ -2101,7 +1901,6 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
         }
     }
 
-    // Calota da ponta inferior
     for (int s = 0; s < sides; ++s)
     {
         int next = (s + 1) % sides;
@@ -2111,7 +1910,6 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
                         mid);
     }
 
-    // Calota da ponta superior
     int last = inner_rings - 1;
     for (int s = 0; s < sides; ++s)
     {
@@ -2122,7 +1920,6 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
                         mid);
     }
 
-    // Monta buffers e adiciona em g_VirtualScene
     std::vector<GLfloat> model_coefficients, normal_coefficients, texture_coefficients;
     glm::vec3 bbox_min(std::numeric_limits<float>::infinity());
     glm::vec3 bbox_max(-std::numeric_limits<float>::infinity());
@@ -2183,7 +1980,6 @@ void BuildPointedEllipsoidRockAndAddToVirtualScene(
     g_VirtualScene[name] = obj;
 }
 
-// Gera uma pirâmide irregular com pontas e arestas suavizadas e adiciona em g_VirtualScene.
 void BuildIrregularPyramidRockAndAddToVirtualScene(
     const char *name,
     float base_radius,
@@ -2192,36 +1988,33 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
     float noise_amp,
     float tip_roundness,
     float seed,
-    int sides) // 6 a 8 lados dá um visual ótimo de pedra irregular
+    int sides)
 {
     if (sides < 4)
         sides = 4;
     const float PI = 3.14159265358979323846f;
 
-    // 3 camadas simples: 0 = base de baixo, 1 = meio (suaviza o corpo), 2 = topo
-    // Cada camada tem (altura_relativa, raio_relativo)
     float t_y[3] = {0.0f, 0.55f, 1.0f};
     float t_r[3];
 
     if (!invertida)
     {
-        t_r[0] = 1.0f;          // base larga
-        t_r[1] = 0.58f;         // meio
-        t_r[2] = tip_roundness; // ponta suavizada (chanfrada)
+        t_r[0] = 1.0f;
+        t_r[1] = 0.58f;
+        t_r[2] = tip_roundness;
     }
     else
     {
-        t_r[0] = tip_roundness; // ponta suavizada embaixo
-        t_r[1] = 0.58f;         // meio
-        t_r[2] = 1.0f;          // base larga em cima
+        t_r[0] = tip_roundness;
+        t_r[1] = 0.58f;
+        t_r[2] = 1.0f;
     }
 
-    // Deslocamento sutil da ponta para não ficar simétrica
     glm::vec2 tip_shift(
         noise_amp * 0.8f * sinf(seed * 1.7f),
         noise_amp * 0.8f * cosf(seed * 2.3f));
 
-    glm::vec3 ring[3][16]; // suporta até 16 lados
+    glm::vec3 ring[3][16];
     if (sides > 16)
         sides = 16;
 
@@ -2234,7 +2027,6 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
         {
             float ang = (2.0f * PI * i) / (float)sides;
 
-            // Irregularidade simples por vértice
             float irreg = 1.0f + 0.20f * sinf(2.0f * ang + seed + layer * 0.9f) + 0.12f * cosf(3.0f * ang - seed * 1.5f);
 
             float r = base_radius * t_r[layer] * irreg;
@@ -2243,14 +2035,12 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
             float z = r * sinf(ang) + tip_shift.y * shift_factor;
             float dy = noise_amp * 0.25f * sinf(ang * 2.0f + seed + layer);
 
-            // Não deixa a base afundar abaixo de y = 0
             float final_y = (layer == 0) ? 0.0f : (y + dy);
 
             ring[layer][i] = glm::vec3(x, final_y, z);
         }
     }
 
-    // Centros das tampas com leve abaulamento para suavizar a ponta
     glm::vec3 bottom_center(0.0f);
     glm::vec3 top_center(0.0f);
     for (int i = 0; i < sides; ++i)
@@ -2262,15 +2052,14 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
     top_center /= (float)sides;
 
     if (!invertida)
-        top_center.y += height * 0.06f; // leve domo na ponta superior
+        top_center.y += height * 0.06f;
     else
-        bottom_center.y -= height * 0.04f; // leve domo na ponta inferior
+        bottom_center.y -= height * 0.04f;
 
     std::vector<glm::vec3> positions;
     std::vector<glm::vec2> texcoords;
     std::vector<GLuint> indices;
 
-    // Adiciona triângulo garantindo que a normal aponte para fora (dir_esperada)
     auto add_outward_tri = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c,
                                glm::vec2 uva, glm::vec2 uvb, glm::vec2 uvc,
                                glm::vec3 expected_out_dir)
@@ -2293,7 +2082,6 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
         indices.push_back(idx + 2);
     };
 
-    // 1. Laterais (2 faixas: base->meio e meio->topo)
     for (int layer = 0; layer < 2; ++layer)
     {
         float v0 = layer * 0.5f;
@@ -2318,7 +2106,6 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
         }
     }
 
-    // 2. Tampa inferior (aponta para -Y)
     for (int i = 0; i < sides; ++i)
     {
         int next = (i + 1) % sides;
@@ -2328,7 +2115,6 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
             glm::vec3(0.0f, -1.0f, 0.0f));
     }
 
-    // 3. Tampa superior (aponta para +Y)
     for (int i = 0; i < sides; ++i)
     {
         int next = (i + 1) % sides;
@@ -2338,7 +2124,6 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
             glm::vec3(0.0f, 1.0f, 0.0f));
     }
 
-    // Normais por triângulo (visual facetado de rocha, sem risco de normal zerada)
     std::vector<GLfloat> model_coefficients;
     std::vector<GLfloat> normal_coefficients;
     std::vector<GLfloat> texture_coefficients;
@@ -2408,14 +2193,11 @@ void BuildIrregularPyramidRockAndAddToVirtualScene(
     g_VirtualScene[name] = obj;
 }
 
-// Constrói um cubo (caixa) e adiciona o mesmo na cena virtual
 void BuildBoxAndAddToVirtualScene(const char *name)
 {
     std::vector<GLuint> indices;
     std::vector<float> pos, nor, uv;
 
-    // Adiciona uma face (2 triângulos). Os 4 cantos devem estar em ordem
-    // anti-horária vista de FORA, por causa do GL_CULL_FACE / GL_CCW.
     auto addFace = [&](glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 n)
     {
         glm::vec3 corners[4] = {a, b, c, d};
@@ -2434,17 +2216,11 @@ void BuildBoxAndAddToVirtualScene(const char *name)
     };
 
     const float h = 0.5f;
-    // Frente (+Z)
     addFace({-h, 0, h}, {h, 0, h}, {h, 1, h}, {-h, 1, h}, {0, 0, 1});
-    // Trás (-Z)
     addFace({h, 0, -h}, {-h, 0, -h}, {-h, 1, -h}, {h, 1, -h}, {0, 0, -1});
-    // Direita (+X)
     addFace({h, 0, h}, {h, 0, -h}, {h, 1, -h}, {h, 1, h}, {1, 0, 0});
-    // Esquerda (-X)
     addFace({-h, 0, -h}, {-h, 0, h}, {-h, 1, h}, {-h, 1, -h}, {-1, 0, 0});
-    // Topo (+Y)
     addFace({-h, 1, h}, {h, 1, h}, {h, 1, -h}, {-h, 1, -h}, {0, 1, 0});
-    // Base (-Y)
     addFace({-h, 0, -h}, {h, 0, -h}, {h, 0, h}, {-h, 0, h}, {0, -1, 0});
 
     GLuint vao;
@@ -2482,37 +2258,20 @@ void BuildBoxAndAddToVirtualScene(const char *name)
     g_VirtualScene[name] = obj;
 }
 
-// Carrega um Vertex Shader de um arquivo GLSL. Veja definição de LoadShader() abaixo.
 GLuint LoadShader_Vertex(const char *filename)
 {
-    // Criamos um identificador (ID) para este shader, informando que o mesmo
-    // será aplicado nos vértices.
     GLuint vertex_shader_id = glCreateShader(GL_VERTEX_SHADER);
-
-    // Carregamos e compilamos o shader
     LoadShader(filename, vertex_shader_id);
-
-    // Retorna o ID gerado acima
     return vertex_shader_id;
 }
 
-// Carrega um Fragment Shader de um arquivo GLSL . Veja definição de LoadShader() abaixo.
 GLuint LoadShader_Fragment(const char *filename)
 {
-    // Criamos um identificador (ID) para este shader, informando que o mesmo
-    // será aplicado nos fragmentos.
     GLuint fragment_shader_id = glCreateShader(GL_FRAGMENT_SHADER);
-
-    // Carregamos e compilamos o shader
     LoadShader(filename, fragment_shader_id);
-
-    // Retorna o ID gerado acima
     return fragment_shader_id;
 }
 
-// Rocha = caixa de meias-dimensões "half", com cantos/arestas arredondados (raio r)
-// e ruído de amplitude "amp". Os vértices são soldados entre as faces, então as
-// normais ficam suaves também nas arestas.
 void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
                                    float amp, float freq, float seed, int N)
 {
@@ -2535,8 +2294,8 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
 
         glm::vec3 Q = glm::vec3((float)c[0], (float)c[1], (float)c[2]) / (float)N * 2.0f - glm::vec3(1.0f);
         Q *= half;
-        glm::vec3 p = glm::clamp(Q, -inner, inner); // ponto mais próximo do "núcleo" da caixa
-        glm::vec3 n = glm::normalize(Q - p);        // direção radial do arredondamento
+        glm::vec3 p = glm::clamp(Q, -inner, inner);
+        glm::vec3 n = glm::normalize(Q - p);
         glm::vec3 pos = p + n * r;
         pos += n * amp * noise(pos);
 
@@ -2545,7 +2304,6 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
         return (GLuint)ids[key];
     };
 
-    // 6 faces do cubo subdividido (eixo a, lado 0 ou N)
     for (int a = 0; a < 3; ++a)
         for (int s = 0; s <= N; s += N)
             for (int i = 0; i < N; ++i)
@@ -2567,7 +2325,6 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
                         indices.insert(indices.end(), {v[0], v[2], v[1], v[0], v[3], v[2]});
                 }
 
-    // Normais suaves: soma das normais das faces em cada vértice
     std::vector<glm::vec3> Nr(P.size(), glm::vec3(0.0f));
     for (size_t t = 0; t < indices.size(); t += 3)
     {
@@ -2623,13 +2380,9 @@ void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
         obj.tris.push_back(P[i]);
     g_VirtualScene[name] = obj;
 }
-// Função auxilar, utilizada pelas duas funções acima. Carrega código de GPU de
-// um arquivo GLSL e faz sua compilação.
+
 void LoadShader(const char *filename, GLuint shader_id)
 {
-    // Lemos o arquivo de texto indicado pela variável "filename"
-    // e colocamos seu conteúdo em memória, apontado pela variável
-    // "shader_string".
     std::ifstream file;
     try
     {
@@ -2647,25 +2400,18 @@ void LoadShader(const char *filename, GLuint shader_id)
     const GLchar *shader_string = str.c_str();
     const GLint shader_string_length = static_cast<GLint>(str.length());
 
-    // Define o código do shader GLSL, contido na string "shader_string"
     glShaderSource(shader_id, 1, &shader_string, &shader_string_length);
-
-    // Compila o código do shader GLSL (em tempo de execução)
     glCompileShader(shader_id);
 
-    // Verificamos se ocorreu algum erro ou "warning" durante a compilação
     GLint compiled_ok;
     glGetShaderiv(shader_id, GL_COMPILE_STATUS, &compiled_ok);
 
     GLint log_length = 0;
     glGetShaderiv(shader_id, GL_INFO_LOG_LENGTH, &log_length);
 
-    // Alocamos memória para guardar o log de compilação.
-    // A chamada "new" em C++ é equivalente ao "malloc()" do C.
     GLchar *log = new GLchar[log_length];
     glGetShaderInfoLog(shader_id, log_length, &log_length, log);
 
-    // Imprime no terminal qualquer erro ou "warning" de compilação
     if (log_length != 0)
     {
         std::string output;
@@ -2692,38 +2438,27 @@ void LoadShader(const char *filename, GLuint shader_id)
         fprintf(stderr, "%s", output.c_str());
     }
 
-    // A chamada "delete" em C++ é equivalente ao "free()" do C
     delete[] log;
 }
 
-// Esta função cria um programa de GPU, o qual contém obrigatoriamente um
-// Vertex Shader e um Fragment Shader.
 GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id)
 {
-    // Criamos um identificador (ID) para este programa de GPU
     GLuint program_id = glCreateProgram();
 
-    // Definição dos dois shaders GLSL que devem ser executados pelo programa
     glAttachShader(program_id, vertex_shader_id);
     glAttachShader(program_id, fragment_shader_id);
 
-    // Linkagem dos shaders acima ao programa
     glLinkProgram(program_id);
 
-    // Verificamos se ocorreu algum erro durante a linkagem
     GLint linked_ok = GL_FALSE;
     glGetProgramiv(program_id, GL_LINK_STATUS, &linked_ok);
 
-    // Imprime no terminal qualquer erro de linkagem
     if (linked_ok == GL_FALSE)
     {
         GLint log_length = 0;
         glGetProgramiv(program_id, GL_INFO_LOG_LENGTH, &log_length);
 
-        // Alocamos memória para guardar o log de compilação.
-        // A chamada "new" em C++ é equivalente ao "malloc()" do C.
         GLchar *log = new GLchar[log_length];
-
         glGetProgramInfoLog(program_id, log_length, &log_length, log);
 
         std::string output;
@@ -2733,47 +2468,25 @@ GLuint CreateGpuProgram(GLuint vertex_shader_id, GLuint fragment_shader_id)
         output += log;
         output += "\n== End of link log\n";
 
-        // A chamada "delete" em C++ é equivalente ao "free()" do C
         delete[] log;
 
         fprintf(stderr, "%s", output.c_str());
     }
 
-    // Os "Shader Objects" podem ser marcados para deleção após serem linkados
     glDeleteShader(vertex_shader_id);
     glDeleteShader(fragment_shader_id);
 
-    // Retornamos o ID gerado acima
     return program_id;
 }
 
-// Definição da função que será chamada sempre que a janela do sistema
-// operacional for redimensionada, por consequência alterando o tamanho do
-// "framebuffer" (região de memória onde são armazenados os pixels da imagem).
 void FramebufferSizeCallback(GLFWwindow *window, int width, int height)
 {
-    // Indicamos que queremos renderizar em toda região do framebuffer. A
-    // função "glViewport" define o mapeamento das "normalized device
-    // coordinates" (NDC) para "pixel coordinates".  Essa é a operação de
-    // "Screen Mapping" ou "Viewport Mapping" vista em aula ({+ViewportMapping2+}).
     glViewport(0, 0, width, height);
-
-    // Atualizamos também a razão que define a proporção da janela (largura /
-    // altura), a qual será utilizada na definição das matrizes de projeção,
-    // tal que não ocorra distorções durante o processo de "Screen Mapping"
-    // acima, quando NDC é mapeado para coordenadas de pixels. Veja slides 205-215 do documento Aula_09_Projecoes.pdf.
-    //
-    // O cast para float é necessário pois números inteiros são arredondados ao
-    // serem divididos!
     g_ScreenRatio = (float)width / height;
 }
 
-// Variáveis globais que armazenam a última posição do cursor do mouse, para
-// que possamos calcular quanto que o mouse se movimentou entre dois instantes
-// de tempo. Utilizadas no callback CursorPosCallback() abaixo.
 double g_LastCursorPosX, g_LastCursorPosY;
 
-// Função callback chamada sempre que o usuário aperta algum dos botões do mouse
 void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods)
 {
     // Roda da mochila aberta: clique esquerdo confirma o slot escolhido
@@ -2784,72 +2497,47 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods)
     }
 
     // Clique esquerdo na maçã que está no chão: come
-    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS && MacaMirada())
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
     {
-        ComerMaca();
-        return;
+        int idx = sistemaMacas.mirada(player, g_CameraTheta);
+        if (idx >= 0)
+        {
+            sistemaMacas.comer(idx, vida, MostrarMensagem);
+            return;
+        }
     }
 
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
     {
-        // Se o usuário pressionou o botão esquerdo do mouse, guardamos a
-        // posição atual do cursor nas variáveis g_LastCursorPosX e
-        // g_LastCursorPosY.  Também, setamos a variável
-        // g_LeftMouseButtonPressed como true, para saber que o usuário está
-        // com o botão esquerdo pressionado.
         glfwGetCursorPos(window, &g_LastCursorPosX, &g_LastCursorPosY);
         g_LeftMouseButtonPressed = true;
     }
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_RELEASE)
     {
-        // Quando o usuário soltar o botão esquerdo do mouse, atualizamos a
-        // variável abaixo para false.
         g_LeftMouseButtonPressed = false;
     }
     if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS)
     {
-        // Se o usuário pressionou o botão esquerdo do mouse, guardamos a
-        // posição atual do cursor nas variáveis g_LastCursorPosX e
-        // g_LastCursorPosY.  Também, setamos a variável
-        // g_RightMouseButtonPressed como true, para saber que o usuário está
-        // com o botão esquerdo pressionado.
         glfwGetCursorPos(window, &g_LastCursorPosX, &g_LastCursorPosY);
         g_RightMouseButtonPressed = true;
     }
     if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_RELEASE)
     {
-        // Quando o usuário soltar o botão esquerdo do mouse, atualizamos a
-        // variável abaixo para false.
         g_RightMouseButtonPressed = false;
     }
     if (button == GLFW_MOUSE_BUTTON_MIDDLE && action == GLFW_PRESS)
     {
-        // Se o usuário pressionou o botão esquerdo do mouse, guardamos a
-        // posição atual do cursor nas variáveis g_LastCursorPosX e
-        // g_LastCursorPosY.  Também, setamos a variável
-        // g_MiddleMouseButtonPressed como true, para saber que o usuário está
-        // com o botão esquerdo pressionado.
         glfwGetCursorPos(window, &g_LastCursorPosX, &g_LastCursorPosY);
         g_MiddleMouseButtonPressed = true;
     }
     if (button == GLFW_MOUSE_BUTTON_MIDDLE && action == GLFW_RELEASE)
     {
-        // Quando o usuário soltar o botão esquerdo do mouse, atualizamos a
-        // variável abaixo para false.
         g_MiddleMouseButtonPressed = false;
     }
 }
 
-// Função callback chamada sempre que o usuário movimentar o cursor do mouse em
-// cima da janela OpenGL.
 void CursorPosCallback(GLFWwindow *window, double xpos, double ypos)
 {
-    // Abaixo executamos o seguinte: caso o botão esquerdo do mouse esteja
-    // pressionado, computamos quanto que o mouse se movimento desde o último
-    // instante de tempo, e usamos esta movimentação para atualizar os
-    // parâmetros que definem a posição da câmera dentro da cena virtual.
-    // Assim, temos que o usuário consegue controlar a câmera.
-
     static bool first = true;
     static double lastX = 0.0, lastY = 0.0;
     if (first)
@@ -2864,7 +2552,6 @@ void CursorPosCallback(GLFWwindow *window, double xpos, double ypos)
     lastX = xpos;
     lastY = ypos;
 
-    // Roda da mochila aberta: o mouse move o cursor da roda, não a câmera
     if (menuMochila.aberto)
     {
         menuMochila.mover(dx, dy);
@@ -2882,49 +2569,33 @@ void CursorPosCallback(GLFWwindow *window, double xpos, double ypos)
 
     if (g_RightMouseButtonPressed)
     {
-        // Deslocamento do cursor do mouse em x e y de coordenadas de tela!
         float dx = xpos - g_LastCursorPosX;
         float dy = ypos - g_LastCursorPosY;
 
-        // Atualizamos parâmetros da antebraço com os deslocamentos
         g_ForearmAngleZ -= 0.01f * dx;
         g_ForearmAngleX += 0.01f * dy;
 
-        // Atualizamos as variáveis globais para armazenar a posição atual do
-        // cursor como sendo a última posição conhecida do cursor.
         g_LastCursorPosX = xpos;
         g_LastCursorPosY = ypos;
     }
 
     if (g_MiddleMouseButtonPressed)
     {
-        // Deslocamento do cursor do mouse em x e y de coordenadas de tela!
         float dx = xpos - g_LastCursorPosX;
         float dy = ypos - g_LastCursorPosY;
 
-        // Atualizamos parâmetros da antebraço com os deslocamentos
         g_TorsoPositionX += 0.01f * dx;
         g_TorsoPositionY -= 0.01f * dy;
 
-        // Atualizamos as variáveis globais para armazenar a posição atual do
-        // cursor como sendo a última posição conhecida do cursor.
         g_LastCursorPosX = xpos;
         g_LastCursorPosY = ypos;
     }
 }
 
-// Função callback chamada sempre que o usuário movimenta a "rodinha" do mouse.
 void ScrollCallback(GLFWwindow *window, double xoffset, double yoffset)
 {
-    // Atualizamos a distância da câmera para a origem utilizando a
-    // movimentação da "rodinha", simulando um ZOOM.
     g_CameraDistance -= 0.1f * yoffset;
 
-    // Uma câmera look-at nunca pode estar exatamente "em cima" do ponto para
-    // onde ela está olhando, pois isto gera problemas de divisão por zero na
-    // definição do sistema de coordenadas da câmera. Isto é, a variável abaixo
-    // nunca pode ser zero. Versões anteriores deste código possuíam este bug,
-    // o qual foi detectado pelo aluno Vinicius Fraga (2017/2).
     const float verysmallnumber = std::numeric_limits<float>::epsilon();
     if (g_CameraDistance < verysmallnumber)
         g_CameraDistance = verysmallnumber;
@@ -2938,8 +2609,6 @@ void MostrarMensagem(const std::string &msg)
     g_MsgTempo = 2.5f;
 }
 
-// Desenha um cubo colorido no lugar do modelo do item (provisório).
-// Usa o mesmo caminho de render da mochila (cor via material_kd).
 void DesenharItemMao(const Item &item, const glm::mat4 &modelo)
 {
     glm::vec3 c = corItem(item);
@@ -2949,10 +2618,6 @@ void DesenharItemMao(const Item &item, const glm::mat4 &modelo)
     DrawVirtualObject("box");
 }
 
-// Clique/Confirmação na roda da mochila:
-//  - slot vazio  -> guarda o item que está na mão
-//  - slot cheio  -> pega o item para uma mão livre
-//  - "Vestir"    -> coloca a mochila nas costas
 void MenuMochila_Confirmar()
 {
     int sel = menuMochila.selecionado;
@@ -3000,8 +2665,6 @@ void MenuMochila_Confirmar()
     }
 }
 
-// Definição da função que será chamada sempre que o usuário pressionar alguma
-// tecla do teclado. Veja http://www.glfw.org/docs/latest/input_guide.html#input_key
 void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
 {
     // =======================
@@ -3010,19 +2673,10 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
     Correcao_KeyCallback(key, action, mod);
     // =======================
 
-    // Se o usuário pressionar a tecla ESC, fechamos a janela.
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
         glfwSetWindowShouldClose(window, GL_TRUE);
 
-    // O código abaixo implementa a seguinte lógica:
-    //   Se apertar tecla X       então g_AngleX += delta;
-    //   Se apertar tecla shift+X então g_AngleX -= delta;
-    //   Se apertar tecla Y       então g_AngleY += delta;
-    //   Se apertar tecla shift+Y então g_AngleY -= delta;
-    //   Se apertar tecla Z       então g_AngleZ += delta;
-    //   Se apertar tecla shift+Z então g_AngleZ -= delta;
-
-    float delta = 3.141592 / 16; // 22.5 graus, em radianos.
+    float delta = 3.141592 / 16;
 
     if (key == GLFW_KEY_X && action == GLFW_PRESS)
     {
@@ -3038,7 +2692,6 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         g_AngleZ += (mod & GLFW_MOD_SHIFT) ? -delta : delta;
     }
 
-    // Se o usuário apertar a tecla espaço, resetamos os ângulos de Euler para zero.
     if (key == GLFW_KEY_SPACE && action == GLFW_PRESS)
     {
         g_AngleX = 0.0f;
@@ -3050,25 +2703,21 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         g_TorsoPositionY = 0.0f;
     }
 
-    // Se o usuário apertar a tecla P, utilizamos projeção perspectiva.
     if (key == GLFW_KEY_P && action == GLFW_PRESS)
     {
         g_UsePerspectiveProjection = true;
     }
 
-    // Se o usuário apertar a tecla O, utilizamos projeção ortográfica.
     if (key == GLFW_KEY_O && action == GLFW_PRESS)
     {
         g_UsePerspectiveProjection = false;
     }
 
-    // Se o usuário apertar a tecla H, fazemos um "toggle" do texto informativo mostrado na tela.
     if (key == GLFW_KEY_H && action == GLFW_PRESS)
     {
         g_ShowInfoText = !g_ShowInfoText;
     }
 
-    // Se o usuário apertar a tecla R, recarregamos os shaders dos arquivos "shader_fragment.glsl" e "shader_vertex.glsl".
     if (key == GLFW_KEY_R && action == GLFW_PRESS)
     {
         LoadShadersFromFiles();
@@ -3078,10 +2727,9 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
 
     if (key == GLFW_KEY_C && action == GLFW_PRESS)
     {
-        camera.isPrimeiraPessoa = !camera.isPrimeiraPessoa; // Inverte o estado
+        camera.isPrimeiraPessoa = !camera.isPrimeiraPessoa;
     }
 
-    // E: abre/fecha a roda da mochila que está no chão (se estiver perto)
     if (key == GLFW_KEY_E && action == GLFW_PRESS)
     {
         if (menuMochila.aberto)
@@ -3091,18 +2739,15 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
             menuMochila.abrir(true, mochila.availableSlots);
     }
 
-    // G: solta a mochila à frente do jogador
     if (key == GLFW_KEY_G && action == GLFW_PRESS && !menuMochila.aberto)
     {
         mochila.soltar(player.posX, player.alturaChao, player.posZ, g_CameraTheta);
     }
 
-    // 1, 2: segura o item do slot de mão (apertar de novo guarda a mão)
     for (int i = 0; i < HandItens::N; ++i)
         if (key == GLFW_KEY_1 + i && action == GLFW_PRESS)
             maos.alternar(i);
 
-    // Tecla logo após as mãos (3): abre/fecha a roda da mochila vestida
     if (key == GLFW_KEY_1 + HandItens::N && action == GLFW_PRESS)
     {
         if (menuMochila.aberto)
@@ -3111,7 +2756,6 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
             menuMochila.abrir(false, mochila.availableSlots);
     }
 
-    // T: TESTE - cria um item de teste numa mão livre (não há itens no mundo ainda)
     if (key == GLFW_KEY_T && action == GLFW_PRESS)
     {
         static const Item testes[] = {
@@ -3123,7 +2767,6 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
             MostrarMensagem("Maos cheias");
     }
 
-    // K / L / N: TESTE - toma 10 de dano / cura 10 de dano / come (-10 de fome)
     if (key == GLFW_KEY_K && action == GLFW_PRESS)
         vida.aplicarDano(10.0f);
     if (key == GLFW_KEY_L && action == GLFW_PRESS)
@@ -3132,16 +2775,11 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         vida.comer(10.0f);
 }
 
-// Definimos o callback para impressão de erros da GLFW no terminal
 void ErrorCallback(int error, const char *description)
 {
     fprintf(stderr, "ERROR: GLFW: %s\n", description);
 }
 
-// Esta função recebe um vértice com coordenadas de modelo p_model e passa o
-// mesmo por todos os sistemas de coordenadas armazenados nas matrizes model,
-// view, e projection; e escreve na tela as matrizes e pontos resultantes
-// dessas transformações.
 void TextRendering_ShowModelViewProjection(
     GLFWwindow *window,
     glm::mat4 projection,
@@ -3198,8 +2836,6 @@ void TextRendering_ShowModelViewProjection(
     TextRendering_PrintMatrixVectorProductMoreDigits(window, viewport_mapping, p_ndc, -1.0f, 1.0f - 26 * pad, 1.0f);
 }
 
-// Escrevemos na tela os ângulos de Euler definidos nas variáveis globais
-// g_AngleX, g_AngleY, e g_AngleZ.
 void TextRendering_ShowEulerAngles(GLFWwindow *window)
 {
     if (!g_ShowInfoText)
@@ -3213,7 +2849,6 @@ void TextRendering_ShowEulerAngles(GLFWwindow *window)
     TextRendering_PrintString(window, buffer, -1.0f + pad / 10, -1.0f + 2 * pad / 10, 1.0f);
 }
 
-// Escrevemos na tela qual matriz de projeção está sendo utilizada.
 void TextRendering_ShowProjection(GLFWwindow *window)
 {
     if (!g_ShowInfoText)
@@ -3228,15 +2863,11 @@ void TextRendering_ShowProjection(GLFWwindow *window)
         TextRendering_PrintString(window, "Orthographic", 1.0f - 13 * charwidth, -1.0f + 2 * lineheight / 10, 1.0f);
 }
 
-// Escrevemos na tela o número de quadros renderizados por segundo (frames per
-// second).
 void TextRendering_ShowFramesPerSecond(GLFWwindow *window)
 {
     if (!g_ShowInfoText)
         return;
 
-    // Variáveis estáticas (static) mantém seus valores entre chamadas
-    // subsequentes da função!
     static float old_seconds = (float)glfwGetTime();
     static int ellapsed_frames = 0;
     static char buffer[20] = "?? fps";
@@ -3244,10 +2875,7 @@ void TextRendering_ShowFramesPerSecond(GLFWwindow *window)
 
     ellapsed_frames += 1;
 
-    // Recuperamos o número de segundos que passou desde a execução do programa
     float seconds = (float)glfwGetTime();
-
-    // Número de segundos desde o último cálculo do fps
     float ellapsed_seconds = seconds - old_seconds;
 
     if (ellapsed_seconds > 1.0f)
@@ -3264,9 +2892,6 @@ void TextRendering_ShowFramesPerSecond(GLFWwindow *window)
     TextRendering_PrintString(window, buffer, 1.0f - (numchars + 1) * charwidth, 1.0f - lineheight, 1.0f);
 }
 
-// Função para debugging: imprime no terminal todas informações de um modelo
-// geométrico carregado de um arquivo ".obj".
-// Veja: https://github.com/syoyo/tinyobjloader/blob/22883def8db9ef1f3ffb9b404318e7dd25fdbb51/loader_example.cc#L98
 void PrintObjModelInfo(ObjModel *model)
 {
     const tinyobj::attrib_t &attrib = model->attrib;
@@ -3302,7 +2927,6 @@ void PrintObjModelInfo(ObjModel *model)
                static_cast<const double>(attrib.texcoords[2 * v + 1]));
     }
 
-    // For each shape
     for (size_t i = 0; i < shapes.size(); i++)
     {
         printf("shape[%ld].name = %s\n", static_cast<long>(i),
@@ -3318,7 +2942,6 @@ void PrintObjModelInfo(ObjModel *model)
         printf("shape[%ld].num_faces: %lu\n", static_cast<long>(i),
                static_cast<unsigned long>(shapes[i].mesh.num_face_vertices.size()));
 
-        // For each face
         for (size_t f = 0; f < shapes[i].mesh.num_face_vertices.size(); f++)
         {
             size_t fnum = shapes[i].mesh.num_face_vertices[f];
@@ -3326,7 +2949,6 @@ void PrintObjModelInfo(ObjModel *model)
             printf("  face[%ld].fnum = %ld\n", static_cast<long>(f),
                    static_cast<unsigned long>(fnum));
 
-            // For each vertex in the face
             for (size_t v = 0; v < fnum; v++)
             {
                 tinyobj::index_t idx = shapes[i].mesh.indices[index_offset + v];
@@ -3447,6 +3069,5 @@ void PrintObjModelInfo(ObjModel *model)
         printf("\n");
     }
 }
-
 // set makeprg=cd\ ..\ &&\ make\ run\ >/dev/null
 // vim: set spell spelllang=pt_br :
