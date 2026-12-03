@@ -49,7 +49,11 @@
 #include "utils.h"
 #include "matrices.h"
 #include "backpack.h"
+#include "hand_itens.h"
 #include "character.h"
+#include "health.h"
+#include "hud_vida.h"
+#include "hud_itens.h"
 #include "camera.h"
 
 #define BOX 7
@@ -62,6 +66,14 @@
 #define CHARACTER_HAT 6
 #define HAND 8
 #define BACKPACK 9
+#define APPLE 12
+
+// Posição (no referencial do personagem) onde o item aparece na mão direita em
+// 3ª pessoa. Ajuste se o item não ficar exatamente na mão do modelo.
+#define MAO_3P_X -1.2f
+#define MAO_3P_Y 2.3f
+#define MAO_3P_Z 0.3f
+
 #define WALL 11
 #define ROCK 10
 
@@ -185,6 +197,11 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mode
 void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods);
 void CursorPosCallback(GLFWwindow *window, double xpos, double ypos);
 void ScrollCallback(GLFWwindow *window, double xoffset, double yoffset);
+
+// Itens / mochila
+void MostrarMensagem(const std::string &msg);
+void MenuMochila_Confirmar();
+void DesenharItemMao(const Item &item, const glm::mat4 &modelo);
 
 // Trecho de um objeto que usa um único material (cor Kd do arquivo .mtl)
 struct SubMesh
@@ -401,6 +418,17 @@ Player player(0.0f, 0.0f, -150.0f);
 
 Backpack mochila;
 
+HandItens maos;          // itens nas mãos (teclas 1 e 2)
+MenuMochila menuMochila; // roda da mochila
+HudItens hudItens;
+
+std::string g_MsgHud; // mensagem curta na tela
+float g_MsgTempo = 0.0f;
+
+Health vida;
+
+HudVida hudVida;
+
 Camera camera;
 
 float tempoAnterior = (float)glfwGetTime();
@@ -503,6 +531,7 @@ int main(int argc, char *argv[])
     LoadTextureImage("../../data/CLOTHES_MALE.png"); // TextureImage3
     LoadTextureImage("../../data/HEAD.png");         // TextureImage4
     LoadTextureImage("../../data/aerial_grass_rock_diff_1k.jpg"); // TextureImage5
+    LoadTextureImage("../../data/apple_outer.png");  // TextureImage6
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
 
@@ -525,6 +554,11 @@ int main(int argc, char *argv[])
     ObjModel backpackmodel("../../data/backpack.obj");
     ComputeNormals(&backpackmodel);
     BuildTrianglesAndAddToVirtualScene(&backpackmodel);
+
+    // Adicionando objeto da maçã
+    ObjModel applemodel("../../data/apple.obj");
+    ComputeNormals(&applemodel);
+    BuildTrianglesAndAddToVirtualScene(&applemodel);
 
     // Posição inicial da mochila no chão (ajuste para ficar perto do spawn)
     mochila.colocarNoChao(glm::vec3(0.14f, 20.0f, -135.0f));
@@ -576,6 +610,9 @@ int main(int argc, char *argv[])
     // Inicializamos o código para renderização de texto.
     TextRendering_Init();
 
+    // Inicializamos o HUD de vida/estamina (shader próprio, ver hud_vida.h).
+    hudVida.init();
+
     // Habilitamos o Z-buffer. Veja slides 104-116 do documento Aula_09_Projecoes.pdf.
     glEnable(GL_DEPTH_TEST);
 
@@ -593,7 +630,12 @@ int main(int argc, char *argv[])
         float deltaT = tempoAtual - tempoAnterior;
         tempoAnterior = tempoAtual;
 
-        player.processaInput(window, g_CameraTheta, deltaT);
+        if (g_MsgTempo > 0.0f)
+            g_MsgTempo -= deltaT;
+
+        // Com a roda da mochila aberta o personagem fica parado
+        if (!menuMochila.aberto)
+            player.processaInput(window, g_CameraTheta, deltaT, vida);
         player.atualizarFisica(deltaT);
 
         TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
@@ -615,6 +657,9 @@ int main(int argc, char *argv[])
         {
             player.iniciarQueda(); // cai mantendo o momento quando cair da borda do bloco
         }
+
+        // VIDA: o peso só conta enquanto a mochila está equipada.
+        vida.atualizar(deltaT, mochila.estado == Backpack::Estado::Equipped ? mochila.pesoItens() : 0.0f);
 
         // 3. CÂMERA
         camera.atualizar(player.posX, player.posY, player.posZ, g_CameraTheta, g_CameraPhi);
@@ -736,6 +781,13 @@ int main(int argc, char *argv[])
 
             glUniform1i(g_object_id_uniform, CHARACTER_HAT);
             DrawVirtualObject("the_peakchar_hat");
+
+            // Item segurado na mão direita (cubo colorido provisório)
+            if (const Item *it = maos.itemAtual())
+                DesenharItemMao(*it, model_personagem *
+                                         Matrix_Translate(MAO_3P_X, MAO_3P_Y, MAO_3P_Z) *
+                                         Matrix_Scale(0.45f, 0.45f, 0.45f) *
+                                         Matrix_Translate(0.0f, -0.5f, 0.0f));
         }
         else
         {
@@ -782,6 +834,14 @@ int main(int argc, char *argv[])
             glFrontFace(GL_CW); // espelhar inverte a ordem dos vértices; sem isso o culling some com a mão
             DrawVirtualObject("BODY.004");
             glFrontFace(GL_CCW);
+
+            // Item segurado na mão direita (cubo colorido provisório)
+            if (const Item *it = maos.itemAtual())
+                DesenharItemMao(*it, base *
+                                         Matrix_Translate(-0.6f, -0.35f + anim, 1.3f) *
+                                         Matrix_Rotate_Y(0.4f) *
+                                         Matrix_Scale(0.35f, 0.35f, 0.35f) *
+                                         Matrix_Translate(0.0f, -0.5f, 0.0f));
         }
                 // Desenhamos as rochas
         const char *rocks[5] = {
@@ -831,34 +891,24 @@ int main(int argc, char *argv[])
             }
         }
 
+        // Desenhando a maçã
+        glUniform1i(g_object_id_uniform, APPLE);
+        float escalaMaca = 50.0f;
+        glm::mat4 model_apple =
+            Matrix_Translate(2.0f, player.alturaChao, 2.0f) *
+            Matrix_Scale(escalaMaca, escalaMaca, escalaMaca);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_apple));
+        DrawVirtualObject("apple_whole");
+
         // HUD da mochila
         {
             float padHud = TextRendering_LineHeight(window);
             TextRendering_PrintString(window, mochila.textoHud(), -1.0f + padHud / 10, -1.0f + 5 * padHud, 1.0f);
-            if (mochila.jogadorPerto(player.posX, player.posY, player.posZ))
-                TextRendering_PrintString(window, "[E] Pegar mochila", -0.2f, -0.5f, 1.0f);
+            if (!menuMochila.aberto && mochila.jogadorPerto(player.posX, player.posY, player.posZ))
+                TextRendering_PrintString(window, "[E] Abrir mochila", -0.2f, -0.5f, 1.0f);
+            if (g_MsgTempo > 0.0f)
+                TextRendering_PrintString(window, g_MsgHud, -0.3f, -0.35f, 1.0f);
         }
-                    // Painel temporário: coordenadas do personagem
-        {
-                char textoPosicao[128];
-
-                snprintf(
-                    textoPosicao,
-                    sizeof(textoPosicao),
-                    "POSICAO: X = %.2f | Y = %.2f | Z = %.2f",
-                    player.posX,
-                    player.posY,
-                    player.posZ
-                );
-
-                TextRendering_PrintString(
-                    window,
-                    textoPosicao,
-                    -0.95f,
-                    0.90f,
-                    1.0f
-                );
-            }
 
         // Imprimimos na tela os ângulos de Euler que controlam a rotação do
         // terceiro cubo.
@@ -870,6 +920,12 @@ int main(int argc, char *argv[])
         // Imprimimos na tela informação sobre o número de quadros renderizados
         // por segundo (frames per second).
         TextRendering_ShowFramesPerSecond(window);
+
+        // HUD de vida + estamina (estilo PEAK)
+        hudVida.desenhar(window, vida, deltaT);
+
+        // HUD de itens: barra de itens (mãos/mochila) + roda da mochila
+        hudItens.desenhar(window, hudVida, maos, mochila, menuMochila);
 
         // O framebuffer onde OpenGL executa as operações de renderização não
         // é o mesmo que está sendo mostrado para o usuário, caso contrário
@@ -2711,6 +2767,13 @@ double g_LastCursorPosX, g_LastCursorPosY;
 // Função callback chamada sempre que o usuário aperta algum dos botões do mouse
 void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods)
 {
+    // Roda da mochila aberta: clique esquerdo confirma o slot escolhido
+    if (menuMochila.aberto && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
+    {
+        MenuMochila_Confirmar();
+        return;
+    }
+
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
     {
         // Se o usuário pressionou o botão esquerdo do mouse, guardamos a
@@ -2785,6 +2848,13 @@ void CursorPosCallback(GLFWwindow *window, double xpos, double ypos)
     lastX = xpos;
     lastY = ypos;
 
+    // Roda da mochila aberta: o mouse move o cursor da roda, não a câmera
+    if (menuMochila.aberto)
+    {
+        menuMochila.mover(dx, dy);
+        return;
+    }
+
     g_CameraTheta -= MOUSE_SENS * dx;
     g_CameraPhi -= MOUSE_SENS * dy;
 
@@ -2845,6 +2915,74 @@ void ScrollCallback(GLFWwindow *window, double xoffset, double yoffset)
 }
 
 void Correcao_KeyCallback(int key, int action, int mod);
+
+void MostrarMensagem(const std::string &msg)
+{
+    g_MsgHud = msg;
+    g_MsgTempo = 2.5f;
+}
+
+// Desenha um cubo colorido no lugar do modelo do item (provisório).
+// Usa o mesmo caminho de render da mochila (cor via material_kd).
+void DesenharItemMao(const Item &item, const glm::mat4 &modelo)
+{
+    glm::vec3 c = corItem(item);
+    glUniform1i(g_object_id_uniform, BACKPACK);
+    glUniform3f(g_material_kd_uniform, c.x, c.y, c.z);
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(modelo));
+    DrawVirtualObject("box");
+}
+
+// Clique/Confirmação na roda da mochila:
+//  - slot vazio  -> guarda o item que está na mão
+//  - slot cheio  -> pega o item para uma mão livre
+//  - "Vestir"    -> coloca a mochila nas costas
+void MenuMochila_Confirmar()
+{
+    int sel = menuMochila.selecionado;
+    if (sel < 0)
+        return;
+
+    if (sel == MenuMochila::kVestir)
+    {
+        if (menuMochila.podeVestir && mochila.equipar())
+        {
+            menuMochila.fechar();
+            MostrarMensagem("Mochila equipada");
+        }
+        return;
+    }
+
+    if (sel >= mochila.availableSlots)
+        return;
+
+    if (mochila.itens[sel].vazio())
+    {
+        if (maos.selecionado < 0 || maos.slots[maos.selecionado].vazio())
+        {
+            MostrarMensagem("Segure um item (tecla 1/2) para guardar");
+            return;
+        }
+        Item it;
+        maos.remover(maos.selecionado, &it);
+        mochila.colocarNoSlot(sel, it);
+        MostrarMensagem("Guardou: " + it.nome);
+    }
+    else
+    {
+        int destino = maos.slotLivre();
+        if (destino < 0)
+        {
+            MostrarMensagem("Maos cheias");
+            return;
+        }
+        Item it;
+        mochila.removerItem(sel, &it);
+        maos.slots[destino] = it;
+        maos.selecionado = destino;
+        MostrarMensagem("Pegou: " + it.nome);
+    }
+}
 
 // Definição da função que será chamada sempre que o usuário pressionar alguma
 // tecla do teclado. Veja http://www.glfw.org/docs/latest/input_guide.html#input_key
@@ -2927,32 +3065,55 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         camera.isPrimeiraPessoa = !camera.isPrimeiraPessoa; // Inverte o estado
     }
 
-    // E: pega a mochila do chão (se estiver perto)
-    if (key == GLFW_KEY_E && action == GLFW_PRESS &&
-        mochila.jogadorPerto(player.posX, player.posY, player.posZ))
+    // E: abre/fecha a roda da mochila que está no chão (se estiver perto)
+    if (key == GLFW_KEY_E && action == GLFW_PRESS)
     {
-        mochila.equipar();
+        if (menuMochila.aberto)
+            menuMochila.fechar();
+        else if (mochila.jogadorPerto(player.posX, player.posY, player.posZ) &&
+                 player.isNoChao && !player.escalando)
+            menuMochila.abrir(true, mochila.availableSlots);
     }
 
     // G: solta a mochila à frente do jogador
-    if (key == GLFW_KEY_G && action == GLFW_PRESS)
+    if (key == GLFW_KEY_G && action == GLFW_PRESS && !menuMochila.aberto)
     {
         mochila.soltar(player.posX, player.alturaChao, player.posZ, g_CameraTheta);
     }
 
-    // 1: TESTE - coloca uma pedra de 3 kg na mochila
-    if (key == GLFW_KEY_1 && action == GLFW_PRESS)
+    // 1, 2: segura o item do slot de mão (apertar de novo guarda a mão)
+    for (int i = 0; i < HandItens::N; ++i)
+        if (key == GLFW_KEY_1 + i && action == GLFW_PRESS)
+            maos.alternar(i);
+
+    // Tecla logo após as mãos (3): abre/fecha a roda da mochila vestida
+    if (key == GLFW_KEY_1 + HandItens::N && action == GLFW_PRESS)
     {
-        AddingResult r = mochila.adicionar({1, "Pedra", 3.0f});
-        if (r == AddingResult::NoSlots)
-            printf("Mochila cheia!\n");
+        if (menuMochila.aberto)
+            menuMochila.fechar();
+        else if (mochila.estado == Backpack::Estado::Equipped && player.isNoChao && !player.escalando)
+            menuMochila.abrir(false, mochila.availableSlots);
     }
 
-    // 2: TESTE - tira o último item da mochila
-    if (key == GLFW_KEY_2 && action == GLFW_PRESS && !mochila.itens.empty())
+    // T: TESTE - cria um item de teste numa mão livre (não há itens no mundo ainda)
+    if (key == GLFW_KEY_T && action == GLFW_PRESS)
     {
-        mochila.removerItem(mochila.itens.size() - 1);
+        static const Item testes[] = {
+            {1, "Maca", 0.5f}, {2, "Graveto", 0.3f}, {3, "Barra", 0.2f}, {4, "Pedra", 3.0f}, {5, "Kit", 1.0f}};
+        static int prox = 0;
+        if (maos.adicionar(testes[prox % 5]))
+            ++prox;
+        else
+            MostrarMensagem("Maos cheias");
     }
+
+    // K / L / N: TESTE - toma 10 de dano / cura 10 de dano / come (-10 de fome)
+    if (key == GLFW_KEY_K && action == GLFW_PRESS)
+        vida.aplicarDano(10.0f);
+    if (key == GLFW_KEY_L && action == GLFW_PRESS)
+        vida.curarDano(10.0f);
+    if (key == GLFW_KEY_N && action == GLFW_PRESS)
+        vida.comer(10.0f);
 }
 
 // Definimos o callback para impressão de erros da GLFW no terminal

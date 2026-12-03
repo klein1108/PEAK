@@ -20,6 +20,9 @@ struct Item
 
   Item() : id(0), nome(), pesoKG(0.0f) {}
   Item(int id_, const std::string &nome_, float peso_) : id(id_), nome(nome_), pesoKG(peso_) {}
+
+  // id == 0 significa "slot vazio" (os ids de itens reais começam em 1)
+  bool vazio() const { return id == 0; }
 };
 
 enum class AddingResult
@@ -45,9 +48,20 @@ public:
 
   glm::vec3 offsetBack = glm::vec3(0.0f, 2.2f, -0.9f);
   Estado estado = Estado::Ground;
-  glm::vec3 pos = glm::vec3(0.0f); 
+  glm::vec3 pos = glm::vec3(0.0f);
   float anguloY = 0.0f;
-  std::vector<Item> itens;
+
+  // Slots FIXOS: itens[i] é o slot i (vazio quando itens[i].vazio()).
+  std::vector<Item> itens = std::vector<Item>(4);
+
+  int contagem() const
+  {
+    int n = 0;
+    for (const Item &it : itens)
+      if (!it.vazio())
+        ++n;
+    return n;
+  }
 
   float pesoItens()
   {
@@ -59,7 +73,7 @@ public:
 
   AddingResult verificar(const Item &item)
   {
-    if ((int)itens.size() >= availableSlots)
+    if (contagem() >= availableSlots)
     {
       return AddingResult::NoSlots;
     }
@@ -70,29 +84,48 @@ public:
   {
     AddingResult r = verificar(item);
     if (r == AddingResult::Ok)
-      itens.push_back(item);
+    {
+      for (Item &slot : itens)
+        if (slot.vazio())
+        {
+          slot = item;
+          break;
+        }
+    }
     return r;
   }
 
+  // Coloca o item num slot específico (só se estiver vazio).
+  bool colocarNoSlot(size_t indice, const Item &item)
+  {
+    if (indice >= itens.size() || !itens[indice].vazio() || item.vazio())
+      return false;
+    itens[indice] = item;
+    return true;
+  }
+
+  // Tira o item do slot (o slot fica vazio).
   bool removerItem(size_t indice, Item *removido = nullptr)
   {
-    if (indice >= itens.size())
+    if (indice >= itens.size() || itens[indice].vazio())
       return false;
     if (removido)
       *removido = itens[indice];
-    itens.erase(itens.begin() + indice);
+    itens[indice] = Item();
     return true;
   }
 
   bool removerItemPorId(int id, Item *removido = nullptr)
   {
+    if (id == 0)
+      return false;
     for (size_t i = 0; i < itens.size(); ++i)
       if (itens[i].id == id)
         return removerItem(i, removido);
     return false;
   }
 
-  void esvaziar() { itens.clear(); }
+  void esvaziar() { itens.assign(availableSlots, Item()); }
 
   void colocarNoChao(const glm::vec3 &p, float angulo = 0.0f)
   {
@@ -120,7 +153,6 @@ public:
     return true;
   }
 
-
   bool soltar(float px, float chaoY, float pz, float anguloJogador)
   {
     if (estado == Estado::Ground)
@@ -137,7 +169,7 @@ public:
 
   glm::mat4 modeloNoChao()
   {
-    float escalaChao = 0.40f; 
+    float escalaChao = 0.40f;
     return Matrix_Translate(pos.x, pos.y, pos.z) *
            Matrix_Rotate_Y(anguloY) *
            Matrix_Scale(escalaChao, escalaChao, escalaChao);
@@ -153,7 +185,7 @@ public:
 
   std::string textoHud()
   {
-  
+
     if (estado != Estado::Equipped)
     {
       return "";
@@ -161,7 +193,7 @@ public:
 
     char buf[96];
     std::snprintf(buf, sizeof(buf), "Mochila: %d/%d itens | %.1f kg",
-                  (int)itens.size(), availableSlots, pesoItens());
+                  contagem(), availableSlots, pesoItens());
     return std::string(buf);
   }
 };

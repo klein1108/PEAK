@@ -4,6 +4,8 @@
 #include <GLFW/glfw3.h>
 #include <cmath>
 
+#include "health.h"
+
 #define DASH_MOMENTUM 14.0f
 #define GRAVITY -23.0f
 
@@ -19,8 +21,13 @@ public:
   float ultimaVelX;
   float ultimaVelZ;
 
-  float estamina;
-  float estaminaMaxima;
+  // Custos de estamina (em pontos da barra de vida, que tem 100 no total)
+  float custoCorrida;  // por segundo correndo
+  float custoPulo;     // por pulo
+  float custoEscalada; // por segundo agarrado na superfície
+  float regenEstamina; // por segundo, descansando
+  float delayRegen;    // segundos parado antes de começar a recuperar
+  float tempoParado;
 
   bool isNoChao;
   bool tocandoParede;
@@ -49,7 +56,8 @@ public:
         velocidade(8.0f),
         velocidadeCorrida(12.0f),
         velocidadeY(0.0f),
-        estamina(100.0f), estaminaMaxima(100.0f),
+        custoCorrida(35.0f), custoPulo(15.0f), custoEscalada(15.0f),
+        regenEstamina(15.0f), delayRegen(0.5f), tempoParado(0.0f),
         isNoChao(true), tocandoParede(false), escalando(false),
         velocidadeEscalada(5.0f), velocidadeEscaladaLateral(4.0f),
         impulsoX(0.0f), impulsoZ(0.0f),
@@ -131,14 +139,18 @@ public:
     }
   }
 
-  void processaInput(GLFWwindow *window, float cameraTheta, float deltaT)
+  void processaInput(GLFWwindow *window, float cameraTheta, float deltaT, Health &vida)
   {
 
     // Escalada: só entra se estiver encostado numa superfície escalável E
     // segurando o botão esquerdo do mouse.
-    if (tocandoParede && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS)
+    // Também precisa ter estamina sobrando; se acabar, o jogador solta a parede.
+    if (tocandoParede && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS &&
+        vida.estaminaDisponivel() > 0.0f)
     {
       escalando = true;
+      tempoParado = 0.0f;
+      vida.gastarEstamina(custoEscalada * deltaT);
       isNoChao = false;
       impulsoX = 0.0f;
       impulsoZ = 0.0f;
@@ -225,18 +237,38 @@ public:
 
     // Determina a velocidade atual (andando ou correndo)
     float velocidadeAtual = velocidade;
-    if (isNoChao && glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS && estamina > 0.0f)
+    bool temInput = (dirX != 0.0f || dirZ != 0.0f);
+    bool correndo = false;
+    if (isNoChao && temInput && glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS &&
+        vida.estaminaDisponivel() > 0.0f)
     {
       velocidadeAtual = velocidadeCorrida;
-      estamina -= 20.0f * deltaT;
-      if (estamina < 0.0f)
-        estamina = 0.0f;
+      vida.gastarEstamina(custoCorrida * deltaT);
+      correndo = true;
     }
 
-    // Executa o Pulo se a tecla ESPAÇO for pressionada
-    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && isNoChao)
+    // Executa o Pulo se a tecla ESPAÇO for pressionada (gasta estamina)
+    bool pulou = false;
+    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS && isNoChao &&
+        vida.estaminaDisponivel() > 0.0f)
     {
       pular(dirX, dirZ, velocidadeAtual);
+      vida.gastarEstamina(custoPulo);
+      pulou = true;
+    }
+
+    // Recuperação: no chão, parado OU andando (W/A/S/D), mesmo sem estamina.
+    // Correr, pular, escalar ou estar no ar zeram o contador; a estamina
+    // recomeça a descer de onde parou.
+    if (isNoChao && !correndo && !pulou)
+    {
+      tempoParado += deltaT;
+      if (tempoParado >= delayRegen)
+        vida.recuperarEstamina(regenEstamina * deltaT);
+    }
+    else
+    {
+      tempoParado = 0.0f;
     }
 
     // Movimentação no chão (normalizada e multiplicada por deltaT)
@@ -275,7 +307,7 @@ public:
         impulsoX = dirX * velocidadeAr;
         impulsoZ = dirZ * velocidadeAr;
       }
-        }
+    }
   }
 };
 
