@@ -53,6 +53,27 @@
 #define MAO_3P_Y 2.3f
 #define MAO_3P_Z 0.3f
 
+// ======================================================================
+//  >>> AJUSTE AQUI: POSIÇÃO DA MAÇÃ NA MÃO DIREITA <<<
+// ======================================================================
+// ---- 3ª PESSOA (relativo ao personagem; X negativo = lado direito) ----
+#define MACA_3P_X MAO_3P_X   // esquerda/direita
+#define MACA_3P_Y MAO_3P_Y   // altura
+#define MACA_3P_Z MAO_3P_Z   // frente/trás
+#define MACA_3P_TAMANHO 0.8f // altura da maçã em unidades do mundo
+#define MACA_3P_ROT_X 0.0f   // rotações em radianos
+#define MACA_3P_ROT_Y 0.0f
+#define MACA_3P_ROT_Z 0.0f
+
+// ---- 1ª PESSOA (relativo à câmera; X negativo = direita da tela) ----
+#define MACA_1P_X -0.6f  // esquerda/direita (a mão direita está em -0.6)
+#define MACA_1P_Y -0.35f // altura (a mão está em -0.5)
+#define MACA_1P_Z 1.3f   // distância à frente da câmera (a mão está em 1.0)
+#define MACA_1P_TAMANHO 0.45f
+#define MACA_1P_ROT_X 0.0f
+#define MACA_1P_ROT_Y 0.4f
+#define MACA_1P_ROT_Z 0.0f
+
 #define GROUND_DEFAULT_SX 200.0f
 #define GROUND_DEFAULT_SY 1.0f
 #define GROUND_DEFAULT_SZ 200.0f
@@ -178,6 +199,9 @@ void ScrollCallback(GLFWwindow *window, double xoffset, double yoffset);
 void MostrarMensagem(const std::string &msg);
 void MenuMochila_Confirmar();
 void DesenharItemMao(const Item &item, const glm::mat4 &modelo);
+void DesenharItemNaMao(const Item &item, bool primeiraPessoa, const glm::mat4 &ref, float anim);
+bool ComerDaMao();
+void SoltarDaMao();
 
 // Trecho de um objeto que usa um único material (cor Kd do arquivo .mtl)
 struct SubMesh
@@ -748,11 +772,8 @@ int main(int argc, char *argv[])
             glUniform1i(g_object_id_uniform, CHARACTER_HAT);
             DrawVirtualObject("the_peakchar_hat");
 
-            if (const Item *it = maos.itemAtual())
-                DesenharItemMao(*it, model_personagem *
-                                         Matrix_Translate(MAO_3P_X, MAO_3P_Y, MAO_3P_Z) *
-                                         Matrix_Scale(0.45f, 0.45f, 0.45f) *
-                                         Matrix_Translate(0.0f, -0.5f, 0.0f));
+            if (const Item *it = maos.itemNaMao())
+                DesenharItemNaMao(*it, false, model_personagem, 0.0f);
         }
         else
         {
@@ -792,12 +813,8 @@ int main(int argc, char *argv[])
             DrawVirtualObject("BODY.004");
             glFrontFace(GL_CCW);
 
-            if (const Item *it = maos.itemAtual())
-                DesenharItemMao(*it, base *
-                                         Matrix_Translate(-0.6f, -0.35f + anim, 1.3f) *
-                                         Matrix_Rotate_Y(0.4f) *
-                                         Matrix_Scale(0.35f, 0.35f, 0.35f) *
-                                         Matrix_Translate(0.0f, -0.5f, 0.0f));
+            if (const Item *it = maos.itemNaMao())
+                DesenharItemNaMao(*it, true, base, anim);
         }
 
         // Desenhamos as rochas
@@ -847,7 +864,12 @@ int main(int argc, char *argv[])
 
         TextRendering_ShowFramesPerSecond(window);
         hudVida.desenhar(window, vida, deltaT);
-        hudItens.desenhar(window, hudVida, maos, mochila, menuMochila);
+        std::string dica;
+        if (!menuMochila.aberto && !maos.segurandoLivre() &&
+            sistemaMacas.mirada(player, g_CameraTheta) >= 0)
+            dica = "[F] Pegar Maca";
+        hudItens.desenhar(window, hudVida, maos, mochila, menuMochila, dica,
+                          g_MsgTempo > 0.0f ? g_MsgHud : std::string());
 
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -2496,15 +2518,11 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods)
         return;
     }
 
-    // Clique esquerdo na maçã que está no chão: come
-    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
+    // Botão direito: come o que está na mão
+    if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS && !menuMochila.aberto)
     {
-        int idx = sistemaMacas.mirada(player, g_CameraTheta);
-        if (idx >= 0)
-        {
-            sistemaMacas.comer(idx, vida, MostrarMensagem);
+        if (ComerDaMao())
             return;
-        }
     }
 
     if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
@@ -2618,6 +2636,84 @@ void DesenharItemMao(const Item &item, const glm::mat4 &modelo)
     DrawVirtualObject("box");
 }
 
+// ref = model_personagem (3ª pessoa) ou "base" da câmera (1ª pessoa)
+void DesenharItemNaMao(const Item &item, bool primeiraPessoa, const glm::mat4 &ref, float anim)
+{
+    if (item.id != ITEM_MACA)
+    {
+        // itens genéricos continuam como caixa colorida (transformações originais)
+        if (primeiraPessoa)
+            DesenharItemMao(item, ref * Matrix_Translate(-0.6f, -0.35f + anim, 1.3f) * Matrix_Rotate_Y(0.4f) *
+                                      Matrix_Scale(0.35f, 0.35f, 0.35f) * Matrix_Translate(0.0f, -0.5f, 0.0f));
+        else
+            DesenharItemMao(item, ref * Matrix_Translate(MAO_3P_X, MAO_3P_Y, MAO_3P_Z) *
+                                      Matrix_Scale(0.45f, 0.45f, 0.45f) * Matrix_Translate(0.0f, -0.5f, 0.0f));
+        return;
+    }
+
+    const SceneObject &o = g_VirtualScene["apple_whole"];
+    glm::vec3 centro = (o.bbox_min + o.bbox_max) * 0.5f;
+    float altura = std::max(0.0001f, o.bbox_max.y - o.bbox_min.y);
+
+    glm::mat4 m;
+    if (primeiraPessoa)
+    {
+        float e = MACA_1P_TAMANHO / altura;
+        m = ref * Matrix_Translate(MACA_1P_X, MACA_1P_Y + anim, MACA_1P_Z) *
+            Matrix_Rotate_Z(MACA_1P_ROT_Z) * Matrix_Rotate_Y(MACA_1P_ROT_Y) * Matrix_Rotate_X(MACA_1P_ROT_X) *
+            Matrix_Scale(e, e, e);
+    }
+    else
+    {
+        float e = MACA_3P_TAMANHO / altura;
+        m = ref * Matrix_Translate(MACA_3P_X, MACA_3P_Y, MACA_3P_Z) *
+            Matrix_Rotate_Z(MACA_3P_ROT_Z) * Matrix_Rotate_Y(MACA_3P_ROT_Y) * Matrix_Rotate_X(MACA_3P_ROT_X) *
+            Matrix_Scale(e, e, e);
+    }
+    m = m * Matrix_Translate(-centro.x, -centro.y, -centro.z); // pivô no centro da maçã
+
+    glUniform1i(g_object_id_uniform, APPLE);
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+    DrawVirtualObject("apple_whole");
+}
+
+bool ComerDaMao()
+{
+    if (maos.segurandoLivre())
+    {
+        if (!maos.maoDireita.ehComida())
+        {
+            MostrarMensagem("Isso nao e comida");
+            return true;
+        }
+        vida.comer(maos.maoDireita.valorFome);
+        MostrarMensagem("Comeu: " + maos.maoDireita.nome);
+        maos.maoDireita = Item();
+        return true;
+    }
+    if (const Item *it = maos.itemAtual())
+        if (it->ehComida())
+        {
+            vida.comer(it->valorFome);
+            MostrarMensagem("Comeu: " + it->nome);
+            maos.remover(maos.selecionado);
+            return true;
+        }
+    return false;
+}
+
+void SoltarDaMao()
+{
+    Item it = maos.maoDireita;
+    maos.maoDireita = Item();
+    float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
+    glm::vec3 p(player.posX + sinf(g_CameraTheta) * 1.5f,
+                player.alturaChao + chaoMaca,
+                player.posZ + cosf(g_CameraTheta) * 1.5f);
+    sistemaMacas.soltar(it, p, g_CameraTheta);
+    MostrarMensagem("Largou: " + it.nome);
+}
+
 void MenuMochila_Confirmar()
 {
     int sel = menuMochila.selecionado;
@@ -2639,6 +2735,14 @@ void MenuMochila_Confirmar()
 
     if (mochila.itens[sel].vazio())
     {
+        if (maos.segurandoLivre())
+        {
+            Item it = maos.maoDireita;
+            maos.maoDireita = Item();
+            mochila.colocarNoSlot(sel, it);
+            MostrarMensagem("Guardou: " + it.nome);
+            return;
+        }
         if (maos.selecionado < 0 || maos.slots[maos.selecionado].vazio())
         {
             MostrarMensagem("Segure um item (tecla 1/2) para guardar");
@@ -2739,14 +2843,46 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
             menuMochila.abrir(true, mochila.availableSlots);
     }
 
-    if (key == GLFW_KEY_G && action == GLFW_PRESS && !menuMochila.aberto)
+    // F: pega o item que estou mirando na mão direita
+    if (key == GLFW_KEY_F && action == GLFW_PRESS && !menuMochila.aberto && !player.escalando)
     {
-        mochila.soltar(player.posX, player.alturaChao, player.posZ, g_CameraTheta);
+        if (maos.segurandoLivre())
+            MostrarMensagem("Mao direita ocupada (G para soltar)");
+        else
+        {
+            int idx = sistemaMacas.mirada(player, g_CameraTheta);
+            if (idx >= 0)
+            {
+                maos.pegar(sistemaMacas.pegar(idx));
+                MostrarMensagem("Pegou: " + maos.maoDireita.nome);
+            }
+        }
     }
 
+    // G: solta o item da mão; se a mão está vazia, solta a mochila (como antes)
+    if (key == GLFW_KEY_G && action == GLFW_PRESS && !menuMochila.aberto)
+    {
+        if (maos.segurandoLivre())
+            SoltarDaMao();
+        else
+            mochila.soltar(player.posX, player.alturaChao, player.posZ, g_CameraTheta);
+    }
+
+    // 1 / 2: guarda o item da mão no slot (se livre) ou alterna o item do slot
     for (int i = 0; i < HandItens::N; ++i)
         if (key == GLFW_KEY_1 + i && action == GLFW_PRESS)
-            maos.alternar(i);
+        {
+            if (maos.segurandoLivre())
+            {
+                int r = maos.guardarNoSlot(i);
+                if (r == 0)
+                    MostrarMensagem("Guardou no slot " + std::to_string(i + 1));
+                else if (r == 2)
+                    MostrarMensagem("Slot " + std::to_string(i + 1) + " ocupado");
+            }
+            else
+                maos.alternar(i);
+        }
 
     if (key == GLFW_KEY_1 + HandItens::N && action == GLFW_PRESS)
     {
