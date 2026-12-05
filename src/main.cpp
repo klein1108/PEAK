@@ -50,6 +50,7 @@
 #define ROCK 10
 #define APPLE 12
 #define WIND 13 
+#define SKY 14
 
 
 #define MAO_3P_X -1.2f
@@ -833,6 +834,17 @@ int main(int argc, char *argv[])
 
         glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(view));
         glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
+
+        // Céu: cubo gigante centrado na câmera, visto por dentro
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glUniform1i(g_object_id_uniform, SKY);
+        glm::mat4 modelSky = Matrix_Translate(camera.position_c.x, camera.position_c.y - 200.0f, camera.position_c.z) *
+                             Matrix_Scale(400.0f, 400.0f, 400.0f);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(modelSky));
+        DrawVirtualObject("box");
+        glDepthMask(GL_TRUE);
+        glEnable(GL_CULL_FACE);
 
         // Desenhamos o plano do chão
         glm::mat4 modelground = Matrix_Translate(0.0f, 0.0f, 0.0f) * Matrix_Scale(

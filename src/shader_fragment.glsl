@@ -33,6 +33,7 @@ uniform mat4 projection;
 #define WALL 11
 #define APPLE 12
 #define WIND 13
+#define SKY 14
 
 
 uniform int object_id;
@@ -63,12 +64,59 @@ out vec4 color;
 #define M_PI   3.14159265358979323846
 #define M_PI_2 1.57079632679489661923
 
+// SOL: direção fixa, do ponto em direção à luz (vem de trás e de cima do jogador no spawn)
+const vec3 SUN_DIR   = normalize(vec3(0.3, 0.8, -1.0));
+const vec3 SUN_COLOR = vec3(1.0, 0.95, 0.82);
+
+//funções de ruído para as nuvens
+
+float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+float vnoise(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+
+float fbm(vec2 p)
+{
+    return 0.5 * vnoise(p) + 0.25 * vnoise(p * 2.0) + 0.125 * vnoise(p * 4.0);
+}
+
 void main()
 {
 
     if (object_id == WIND)
     {
         color = vec4(0.55, 0.65, 0.80, wind_alpha);
+        return;
+    }
+        
+    if (object_id == SKY)
+    {
+        // direção a partir do centro do cubo (o cubo do "box" vai de y=0 a y=1)
+        vec3 d = normalize(position_model.xyz - vec3(0.0, 0.5, 0.0));
+
+        vec3 horizon = vec3(0.78, 0.90, 1.00);
+        vec3 zenith  = vec3(0.10, 0.38, 0.85);
+        vec3 sky = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
+        if (d.y < 0.0)
+            sky = mix(horizon, vec3(0.62, 0.76, 0.92), clamp(-d.y * 3.0, 0.0, 1.0));
+
+        // Sol: disco + brilho
+        float s = max(dot(d, SUN_DIR), 0.0);
+        sky += vec3(1.0, 0.90, 0.60) * (pow(s, 700.0) * 2.0 + pow(s, 14.0) * 0.30);
+
+        // Nuvens estilo cartoon (bordas duras)
+        vec2 cp = d.xz / (d.y + 0.30) * 1.6;
+        float c = smoothstep(0.58, 0.64, fbm(cp));
+        c *= smoothstep(0.02, 0.18, d.y);
+        vec3 cloud = mix(vec3(1.0), vec3(0.82, 0.88, 0.97), smoothstep(0.64, 0.80, fbm(cp + 3.0)));
+        sky = mix(sky, cloud, c);
+
+        color = vec4(sky, 1.0);   // já em espaço de tela, sem gamma
         return;
     }
 
@@ -87,12 +135,7 @@ void main()
     // Normal do fragmento atual, interpolada pelo rasterizador a partir das
     // normais de cada vértice.
     vec4 n = normalize(normal);
-
-    // Vetor que define o sentido da fonte de luz em relação ao ponto atual.
-    vec4 l = normalize(vec4(0.3, 0.8, -1.0, 0.0));
-
-    // Vetor que define o sentido da câmera em relação ao ponto atual.
-    vec4 v = normalize(camera_position - p);
+    
 
     // Coordenadas de textura U e V
     float U = 0.0;
@@ -235,11 +278,31 @@ void main()
         Kd0 = texture(TextureImage6, vec2(U, V)).rgb;
     }
     
+    // --- Coeficientes especulares por objeto (ks = intensidade, shin = brilho) ---
+    float ks = 0.0, shin = 16.0;
+    if      (object_id == ROCK)  { ks = 0.06; shin = 12.0; }
+    else if (object_id == WALL)  { ks = 0.04; shin = 10.0; }
+    else if (object_id == PLANE) { ks = 0.03; shin = 8.0;  }
+    else if (object_id == BOX)   { ks = 0.08; shin = 12.0; }
+    else if (object_id == APPLE) { ks = 0.70; shin = 64.0; }
+    else if (object_id == BACKPACK) { ks = 0.15; shin = 24.0; }
+    else if (object_id == HAND || object_id == CHARACTER_BODY ||
+             object_id == CHARACTER_HEAD || object_id == CHARACTER_CLOTHES ||
+             object_id == CHARACTER_HAT) { ks = 0.15; shin = 24.0; }
 
-    // Equação de Iluminação
-    float lambert = max(0,dot(n,l));
+    // --- Modelo de Blinn-Phong (luz direcional = Sol) ---
+    vec3 N = normalize(n.xyz);
+    vec3 L = SUN_DIR;
+    vec3 V2 = normalize((camera_position - p).xyz);
+    vec3 H = normalize(L + V2);                       // vetor half-way
 
-    color.rgb = Kd0 * (lambert + 0.01);
+    // Ambiente: hemisférico (céu em cima, terra embaixo)
+    vec3 ambient = mix(vec3(0.22, 0.17, 0.12), vec3(0.34, 0.44, 0.62), N.y * 0.5 + 0.5);
+
+    float diff = max(dot(N, L), 0.0);
+    float spec = (diff > 0.0) ? pow(max(dot(N, H), 0.0), shin) : 0.0;
+
+    color.rgb = Kd0 * ambient + Kd0 * SUN_COLOR * diff + SUN_COLOR * ks * spec;
 
     // NOTE: Se você quiser fazer o rendering de objetos transparentes, é
     // necessário:
