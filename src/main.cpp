@@ -263,36 +263,53 @@ struct RockObject
 
 // Vetor independente de rochas na cena
 std::vector<RockObject> g_Rocks = {
-    {"rock_A", {-12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_B", {-6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    
     {"rock_C", {0.0f, 2.0f, 20.0f}, {20.0f, 60.0f, 20.0f}},
-    {"rock_D", {6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_E", {12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
     {"rock_pyramid", {-18.0f, 0.0f, -110.0f}, {1.0f, 1.0f, 1.0f}},
-    {"rock_inv_pyramid", {34.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
+    {"rock_inv_pyramid", {38.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
 
     {"rock_A", {0.0f, 85.0f, 200.0f}, {150.0f, 175.0f, 90.0f}},
     {"rock_A", {-60.0f, 60.0f, 80.0f}, {30.0f, 30.0f, 30.0f}},
+    {"rock_A", {50.0f, 70.0f, 115.0f}, {40.0f, 100.0f, 45.0f}},
+    {"rock_A", {52.0f, 152.0f, 107.0f}, {50.0f, 40.0f, 50.0f}},
+    {"rock_A", {112.0f, 40.0f, 109.0f}, {30.0f, 30.0f, 30.0f}},
+    {"rock_A", {-40.0f, 60.0f, 108.0f}, {40.0f, 80.0f, 40.0f}},
+
+    {"rock_A", {-38.0f, 163.0f, 105.0f}, {30.0f, 50.0f, 30.0f}},
+        
 
     {"rock_hemisphere", {15.0f, 0.0f, 10.0f}, {15.0f, 10.0f, 15.0f}},
     {"rock_hemisphere", {-10.0f, 0.0f, -54.0f}, {12.0f, 8.0f, 13.0f}},
-    {"rock_hemisphere", {-36.0f, 0.0f, -12.0f}, {12.0f, 4.0f, 13.0f}},
+    {"rock_hemisphere", {-36.0f, 0.0f, -12.0f}, {12.0f, 10.0f, 13.0f}},
     {"rock_hemisphere", {-39.0f, 0.0f, 41.0f}, {15.0f, 17.0f, 15.0f}},
     {"rock_hemisphere", {11.0f, 0.0f, 68.0f}, {15.0f, 5.0f, 15.0f}},
     {"rock_hemisphere", {-92.0f, 0.0f, 18.0f}, {17.0f, 6.0f, 17.0f}},
     {"rock_hemisphere", {55.0f, 0.0f, 61.0f}, {20.0f, 23.0f, 20.0f}},
-    {"rock_hemisphere", {-5.0f, 0.0f, -106.0f}, {10.0f, 4.0f, 8.0f}},
+    {"rock_hemisphere", {-5.0f, 0.0f, -100.0f}, {12.0f, 4.0f, 10.0f}},
+    {"rock_hemisphere", {64.0f, 0.0f, -15.0f}, {17.0f, 10.0f, 17.0f}},
 
     {"rock_inv_pyramid", {-17.6f, 20.0f, -7.2f}, {4.0f, 5.0f, 3.0f}},
     {"rock_inv_pyramid", {-71.6f, 55.0f, 54.2f}, {8.0f, 6.0f, 7.0f}},
-    {"rock_ellipsoid", {27.0f, 100.1f, 43.0f}, {10.0f, 10.0f, 10.0f}},
+    {"rock_inv_pyramid", {-7.0f, 117.0f, 70.0f}, {5.0f, 7.0f, 6.0f}},
+    {"rock_inv_pyramid", {61.0f, 117.0f, 60.0f}, {5.0f, 5.0f, 6.0f}},
+
+
     {"rock_pyramid", {3.38f, 0.0f, -71.0f}, {2.0f, 5.0f, 3.0f}},
     {"rock_pyramid", {-20.0f, 0.0f, -90.0f}, {4.0f, 6.0f, 7.0f}},
     {"rock_pyramid", {-78.0f, 0.0f, 9.0f}, {3.0f, 6.0f, 3.0f}},
     {"rock_pyramid", {-100.0f, 0.0f, 60.0f}, {10.0f, 12.0f, 12.0f}},
+    {"rock_pyramid", {24.0f, 0.0f, -29.0f}, {8.0f, 12.0f, 9.0f}},
+    {"rock_pyramid", {-68.0f, 80.0f, 71.0f}, {1.0f, 2.0f, 1.0f}},
+    {"rock_pyramid", {-48.0f, 114.0f, 102.0f}, {1.0f, 2.0f, 1.0f}},
+    {"rock_pyramid", {-32.0f, 114.0f, 95.0f}, {1.0f, 2.0f, 1.0f}},
+    {"rock_pyramid", {-23.0f, 113.0f, 114.0f}, {1.0f, 2.0f, 1.0f}},
 
-    {"rock_C", {-1.0f, 2.0f, 63.0f}, {40.0f, 80.0f, 40.0f}},
-    {"rock_C", {-42.0f, 100.0f, 33.0f}, {15.0f, 20.0f, 15.0f}},
+
+    {"rock_C", {-1.0f, 2.0f, 63.0f}, {40.0f, 75.0f, 40.0f}},
+    {"rock_C", {-15.0f, 47.0f, -1.5f}, {5.0f, 5.0f, 5.0f}},
+    {"rock_C", {-43.0f, 60.0f, 36.0f}, {7.0f, 5.0f, 10.0f}},
+    {"rock_C", {108.0f, 0.0f, 70.0f}, {20.0f, 25.0f, 20.0f}},
+    {"rock_C", {81.0f, 133.0f, 59.0f}, {5.0f, 25.0f, 5.0f}},
 
 };
 
@@ -304,7 +321,14 @@ std::vector<BoxObject> g_Boxes = {
     {{-7.3f, 0.0f, -15.0f}, {6.0f, 23.0f, 6.0f}},
     {{-12.0f, 0.0f, -24.0f}, {5.0f, 19.0f, 5.0f}},
     {{-1.75f, 0.0f, -26.0f}, {4.0f, 15.0f, 4.0f}},
-    {{-87.0f, 77.0f, 78.0f}, {15.0f, 20.0f, 15.0f}},
+    {{-87.0f, 77.0f, 78.0f}, {7.0f, 20.0f, 7.0f}},
+    {{-51.0f, 0.0f, -7.0f}, {6.0f, 17.0f, 6.0f}},
+    {{-59.0f, 0.0f, -3.0f}, {6.0f, 23.0f, 6.0f}},
+    {{-48.0f, 0.0f, 2.0f}, {6.0f, 29.0f, 6.0f}},
+    {{-31.0f, 20.0f, 43.0f}, {10.0f, 30.0f, 10.0f}},
+    {{36.0f, 0.0f, 64.0f}, {13.0f, 67.0f, 13.0f}},
+    
+
 };
 
 // Abaixo definimos variáveis globais utilizadas em várias funções do código.
@@ -480,7 +504,7 @@ void DrawWindStreaks(const Wind &w, const Player &p)
         glDisable(GL_BLEND);
 }
 
-Player player(0.0f, 0.0f, -150.0f);
+Player player(16.6f, 0.0f, -198.0f);
 
 Backpack mochila;
 
@@ -946,6 +970,14 @@ int main(int argc, char *argv[])
             dica = "[F] Pegar Maca";
         hudItens.desenhar(window, hudVida, maos, mochila, menuMochila, dica,
                           g_MsgTempo > 0.0f ? g_MsgHud : std::string());
+
+        // Coordenadas atuais do personagem temporario
+        std::string coordenadas =
+            "X: " + std::to_string(player.posX) +
+            " | Y: " + std::to_string(player.posY) +
+            " | Z: " + std::to_string(player.posZ);
+
+        TextRendering_PrintString(window, coordenadas, -0.95f, 0.75f, 1.0f);
 
         
 
