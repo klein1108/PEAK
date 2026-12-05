@@ -128,6 +128,40 @@ public:
     }
   }
 
+  // faz o vento no jogo ---- (windX, windZ) = direção * força, com módulo de 0 a 1
+  void aplicarVento(float windX, float windZ, float deltaT)
+  {
+    if (windX * windX + windZ * windZ < 1e-6f)
+      return;
+
+    if (escalando)
+    {
+      // tangente da parede (mesma convenção usada em processaInput)
+      float dirX = paredeNZ, dirZ = -paredeNX;
+      float lateral = windX * dirX + windZ * dirZ;           // empurrão para os lados
+      float longe = windX * paredeNX + windZ * paredeNZ;     // > 0: sopra para longe da parede
+
+      posX += dirX * lateral * 3.0f * deltaT;
+      posZ += dirZ * lateral * 3.0f * deltaT;
+      if (longe > 0.0f)
+      {
+        posY -= longe * 2.5f * deltaT;                       // perde a pegada e escorrega
+        if (posY < alturaChao)
+          posY = alturaChao;
+      }
+    }
+    else if (isNoChao)
+    {
+      posX += windX * 3.5f * deltaT;
+      posZ += windZ * 3.5f * deltaT;
+    }
+    else
+    {
+      impulsoX += windX * 12.0f * deltaT;                    // no ar: acelera a deriva
+      impulsoZ += windZ * 12.0f * deltaT;
+    }
+  }
+
   void iniciarQueda()
   {
     if (isNoChao)

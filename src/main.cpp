@@ -34,6 +34,7 @@
 #include "hud_vida.h"
 #include "hud_itens.h"
 #include "camera.h"
+#include "wind.h"
 
 #define BOX 7
 #define SPHERE 0
@@ -48,6 +49,8 @@
 #define WALL 11
 #define ROCK 10
 #define APPLE 12
+#define WIND 13 
+
 
 #define MAO_3P_X -1.2f
 #define MAO_3P_Y 2.3f
@@ -260,36 +263,53 @@ struct RockObject
 
 // Vetor independente de rochas na cena
 std::vector<RockObject> g_Rocks = {
-    {"rock_A", {-12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_B", {-6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
+    
     {"rock_C", {0.0f, 2.0f, 20.0f}, {20.0f, 60.0f, 20.0f}},
-    {"rock_D", {6.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
-    {"rock_E", {12.0f, 2.0f, -130.0f}, {2.0f, 2.0f, 2.0f}},
     {"rock_pyramid", {-18.0f, 0.0f, -110.0f}, {1.0f, 1.0f, 1.0f}},
-    {"rock_inv_pyramid", {34.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
+    {"rock_inv_pyramid", {38.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
 
     {"rock_A", {0.0f, 85.0f, 200.0f}, {150.0f, 175.0f, 90.0f}},
     {"rock_A", {-60.0f, 60.0f, 80.0f}, {30.0f, 30.0f, 30.0f}},
+    {"rock_A", {50.0f, 70.0f, 115.0f}, {40.0f, 100.0f, 45.0f}},
+    {"rock_A", {52.0f, 152.0f, 107.0f}, {50.0f, 40.0f, 50.0f}},
+    {"rock_A", {112.0f, 40.0f, 109.0f}, {30.0f, 30.0f, 30.0f}},
+    {"rock_A", {-40.0f, 60.0f, 108.0f}, {40.0f, 80.0f, 40.0f}},
+
+    {"rock_A", {-38.0f, 163.0f, 105.0f}, {30.0f, 50.0f, 30.0f}},
+        
 
     {"rock_hemisphere", {15.0f, 0.0f, 10.0f}, {15.0f, 10.0f, 15.0f}},
     {"rock_hemisphere", {-10.0f, 0.0f, -54.0f}, {12.0f, 8.0f, 13.0f}},
-    {"rock_hemisphere", {-36.0f, 0.0f, -12.0f}, {12.0f, 4.0f, 13.0f}},
+    {"rock_hemisphere", {-36.0f, 0.0f, -12.0f}, {12.0f, 10.0f, 13.0f}},
     {"rock_hemisphere", {-39.0f, 0.0f, 41.0f}, {15.0f, 17.0f, 15.0f}},
     {"rock_hemisphere", {11.0f, 0.0f, 68.0f}, {15.0f, 5.0f, 15.0f}},
     {"rock_hemisphere", {-92.0f, 0.0f, 18.0f}, {17.0f, 6.0f, 17.0f}},
     {"rock_hemisphere", {55.0f, 0.0f, 61.0f}, {20.0f, 23.0f, 20.0f}},
-    {"rock_hemisphere", {-5.0f, 0.0f, -106.0f}, {10.0f, 4.0f, 8.0f}},
+    {"rock_hemisphere", {-5.0f, 0.0f, -100.0f}, {12.0f, 4.0f, 10.0f}},
+    {"rock_hemisphere", {64.0f, 0.0f, -15.0f}, {17.0f, 10.0f, 17.0f}},
 
     {"rock_inv_pyramid", {-17.6f, 20.0f, -7.2f}, {4.0f, 5.0f, 3.0f}},
     {"rock_inv_pyramid", {-71.6f, 55.0f, 54.2f}, {8.0f, 6.0f, 7.0f}},
-    {"rock_ellipsoid", {27.0f, 100.1f, 43.0f}, {10.0f, 10.0f, 10.0f}},
+    {"rock_inv_pyramid", {-7.0f, 117.0f, 70.0f}, {5.0f, 7.0f, 6.0f}},
+    {"rock_inv_pyramid", {61.0f, 117.0f, 60.0f}, {5.0f, 5.0f, 6.0f}},
+
+
     {"rock_pyramid", {3.38f, 0.0f, -71.0f}, {2.0f, 5.0f, 3.0f}},
     {"rock_pyramid", {-20.0f, 0.0f, -90.0f}, {4.0f, 6.0f, 7.0f}},
     {"rock_pyramid", {-78.0f, 0.0f, 9.0f}, {3.0f, 6.0f, 3.0f}},
     {"rock_pyramid", {-100.0f, 0.0f, 60.0f}, {10.0f, 12.0f, 12.0f}},
+    {"rock_pyramid", {24.0f, 0.0f, -29.0f}, {8.0f, 12.0f, 9.0f}},
+    {"rock_pyramid", {-68.0f, 80.0f, 71.0f}, {1.0f, 2.0f, 1.0f}},
+    {"rock_pyramid", {-48.0f, 114.0f, 102.0f}, {1.0f, 2.0f, 1.0f}},
+    {"rock_pyramid", {-32.0f, 114.0f, 95.0f}, {1.0f, 2.0f, 1.0f}},
+    {"rock_pyramid", {-23.0f, 113.0f, 114.0f}, {1.0f, 2.0f, 1.0f}},
 
-    {"rock_C", {-1.0f, 2.0f, 63.0f}, {40.0f, 80.0f, 40.0f}},
-    {"rock_C", {-42.0f, 100.0f, 33.0f}, {15.0f, 20.0f, 15.0f}},
+
+    {"rock_C", {-1.0f, 2.0f, 63.0f}, {40.0f, 75.0f, 40.0f}},
+    {"rock_C", {-15.0f, 47.0f, -1.5f}, {5.0f, 5.0f, 5.0f}},
+    {"rock_C", {-43.0f, 60.0f, 36.0f}, {7.0f, 5.0f, 10.0f}},
+    {"rock_C", {108.0f, 0.0f, 70.0f}, {20.0f, 25.0f, 20.0f}},
+    {"rock_C", {81.0f, 133.0f, 59.0f}, {5.0f, 25.0f, 5.0f}},
 
 };
 
@@ -301,7 +321,14 @@ std::vector<BoxObject> g_Boxes = {
     {{-7.3f, 0.0f, -15.0f}, {6.0f, 23.0f, 6.0f}},
     {{-12.0f, 0.0f, -24.0f}, {5.0f, 19.0f, 5.0f}},
     {{-1.75f, 0.0f, -26.0f}, {4.0f, 15.0f, 4.0f}},
-    {{-87.0f, 77.0f, 78.0f}, {15.0f, 20.0f, 15.0f}},
+    {{-87.0f, 77.0f, 78.0f}, {7.0f, 20.0f, 7.0f}},
+    {{-51.0f, 0.0f, -7.0f}, {6.0f, 17.0f, 6.0f}},
+    {{-59.0f, 0.0f, -3.0f}, {6.0f, 23.0f, 6.0f}},
+    {{-48.0f, 0.0f, 2.0f}, {6.0f, 29.0f, 6.0f}},
+    {{-31.0f, 20.0f, 43.0f}, {10.0f, 30.0f, 10.0f}},
+    {{36.0f, 0.0f, 64.0f}, {13.0f, 67.0f, 13.0f}},
+    
+
 };
 
 // Abaixo definimos variáveis globais utilizadas em várias funções do código.
@@ -351,6 +378,9 @@ bool g_UsePerspectiveProjection = true;
 // Variável que controla se o texto informativo será mostrado na tela.
 bool g_ShowInfoText = true;
 
+
+
+
 // Variáveis que definem um programa de GPU (shaders). Veja função LoadShadersFromFiles().
 GLuint g_GpuProgramID = 0;
 GLint g_model_uniform;
@@ -360,6 +390,7 @@ GLint g_object_id_uniform;
 GLint g_bbox_min_uniform;
 GLint g_bbox_max_uniform;
 GLint g_material_kd_uniform;
+GLint g_wind_alpha_uniform;
 
 // Número de texturas carregadas pela função LoadTextureImage()
 GLuint g_NumLoadedTextures = 0;
@@ -413,9 +444,71 @@ void ApplyCameraCollision(Camera &cam)
     cam.view_vector = cam.lookat_l - cam.position_c;
 }
 
-Player player(0.0f, 0.0f, -150.0f);
+// Função que desenha os efeitos visuais do vento na cena virtual.
+void DrawWindStreaks(const Wind &w, const Player &p)
+{
+    if (w.forca < 0.02f)
+        return;
+    
+    glUseProgram(g_GpuProgramID);
+
+    auto frac = [](float x) { return x - std::floor(x); };
+
+    float ang = atan2f(w.dirX, w.dirZ);
+    glm::vec3 dir(w.dirX, 0.0f, w.dirZ);
+    glm::vec3 right(w.dirZ, 0.0f, -w.dirX);
+    float t = (float)glfwGetTime();
+
+    // --- COMEÇO: guarda se o blend já estava ligado ---
+    GLboolean blendAntes = glIsEnabled(GL_BLEND);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+
+    glUniform1i(g_object_id_uniform, WIND);
+    glUniform1f(g_wind_alpha_uniform, 0.8f * std::min(1.0f, w.forca));
+
+    for (int i = 0; i < 160; ++i)
+    {
+        float rx = frac(sinf(i * 12.9898f) * 43758.5453f);
+        float ry = frac(sinf(i * 78.2330f) * 12345.6789f);
+        float rz = frac(sinf(i * 39.3460f) * 98765.4321f);
+
+        float travel = fmodf(t * (25.0f + 20.0f * rz) + i * 7.3f, 80.0f) - 40.0f;
+
+        
+        float u = (travel + 40.0f) / 80.0f;          // 0..1 ao longo do percurso
+        glm::vec3 base = glm::vec3(p.posX, p.posY, p.posZ) + right * ((rx - 0.5f) * 70.0f);
+        glm::vec3 P0 = base - dir * 40.0f;
+        glm::vec3 P3 = base + dir * 40.0f;
+        glm::vec3 P1 = P0 + dir * 25.0f + right * (12.0f * (rz - 0.5f) * 2.0f);
+        glm::vec3 P2 = P3 - dir * 25.0f - right * (12.0f * (rz - 0.5f) * 2.0f);
+        float v = 1.0f - u;
+        glm::vec3 pos = v*v*v*P0 + 3.0f*v*v*u*P1 + 3.0f*v*u*u*P2 + u*u*u*P3;
+        // tangente da curva, para orientar o risco ao longo dela
+        glm::vec3 tg = 3.0f*v*v*(P1-P0) + 6.0f*v*u*(P2-P1) + 3.0f*u*u*(P3-P2);
+        ang = atan2f(tg.x, tg.z);
+        pos.y += 0.5f + ry * 18.0f;
+
+        float len = 2.0f + 4.0f * w.forca;
+        glm::mat4 m = Matrix_Translate(pos.x, pos.y, pos.z) *
+                      Matrix_Rotate_Y(ang) *
+                      Matrix_Scale(0.04f, 0.04f, len);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject("box");
+    }
+
+    // --- FIM: restaura o estado anterior ---
+    glDepthMask(GL_TRUE);
+    if (!blendAntes)
+        glDisable(GL_BLEND);
+}
+
+Player player(16.6f, 0.0f, -198.0f);
 
 Backpack mochila;
+
+Wind vento;
 
 HandItens maos;          // itens nas mãos (teclas 1 e 2)
 MenuMochila menuMochila; // roda da mochila
@@ -664,7 +757,12 @@ int main(int argc, char *argv[])
         // Com a roda da mochila aberta o personagem fica parado
         if (!menuMochila.aberto)
             player.processaInput(window, g_CameraTheta, g_CameraPhi, deltaT, vida);
+
         player.atualizarFisica(deltaT);
+
+        vento.atualizar(deltaT);
+
+        player.aplicarVento(vento.dirX * vento.forca, vento.dirZ * vento.forca, deltaT);
 
         TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
 
@@ -862,6 +960,8 @@ int main(int argc, char *argv[])
         // Desenhando as maçãs (delegado para food.h)
         sistemaMacas.desenhar(g_model_uniform, g_object_id_uniform, APPLE, "apple_whole", DrawVirtualObject);
 
+        DrawWindStreaks(vento, player);
+
         TextRendering_ShowFramesPerSecond(window);
         hudVida.desenhar(window, vida, deltaT);
         std::string dica;
@@ -871,9 +971,26 @@ int main(int argc, char *argv[])
         hudItens.desenhar(window, hudVida, maos, mochila, menuMochila, dica,
                           g_MsgTempo > 0.0f ? g_MsgHud : std::string());
 
+        // Coordenadas atuais do personagem temporario
+        std::string coordenadas =
+            "X: " + std::to_string(player.posX) +
+            " | Y: " + std::to_string(player.posY) +
+            " | Z: " + std::to_string(player.posZ);
+
+        TextRendering_PrintString(window, coordenadas, -0.95f, 0.75f, 1.0f);
+
+        
+
+        if (vento.forca > 0.05f)
+            TextRendering_PrintString(window, "VENTO FORTE!", -0.15f, 0.85f, 1.5f);
+        else if (!vento.ativo && vento.intervalo - vento.espera < 5.0f)
+            TextRendering_PrintString(window, "Vento se aproximando...", -0.25f, 0.85f, 1.0f);
+
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
+
+
 
     glfwTerminate();
     return 0;
@@ -983,6 +1100,7 @@ void LoadShadersFromFiles()
     g_bbox_min_uniform = glGetUniformLocation(g_GpuProgramID, "bbox_min");
     g_bbox_max_uniform = glGetUniformLocation(g_GpuProgramID, "bbox_max");
     g_material_kd_uniform = glGetUniformLocation(g_GpuProgramID, "material_kd");
+    g_wind_alpha_uniform = glGetUniformLocation(g_GpuProgramID, "wind_alpha");
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
@@ -2909,6 +3027,8 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         vida.curarDano(10.0f);
     if (key == GLFW_KEY_N && action == GLFW_PRESS)
         vida.comer(10.0f);
+    if (key == GLFW_KEY_V && action == GLFW_PRESS)
+    vento.espera = vento.intervalo; // dispara uma rajada agora
 }
 
 void ErrorCallback(int error, const char *description)
