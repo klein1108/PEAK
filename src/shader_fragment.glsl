@@ -32,6 +32,8 @@ uniform mat4 projection;
 #define ROCK 10
 #define WALL 11
 #define APPLE 12
+#define WIND 13
+
 
 uniform int object_id;
 
@@ -41,6 +43,9 @@ uniform vec4 bbox_max;
 
 // Cor difusa (Kd) do material atual, usada pela mochila
 uniform vec3 material_kd;
+
+// Variável do Vento
+uniform float wind_alpha;
 
 // Variáveis para acesso das imagens de textura
 uniform sampler2D TextureImage0;
@@ -60,6 +65,13 @@ out vec4 color;
 
 void main()
 {
+
+    if (object_id == WIND)
+    {
+        color = vec4(0.55, 0.65, 0.80, wind_alpha);
+        return;
+    }
+
     // Obtemos a posição da câmera utilizando a inversa da matriz que define o
     // sistema de coordenadas da câmera.
     vec4 origin = vec4(0.0, 0.0, 0.0, 1.0);
@@ -222,6 +234,7 @@ void main()
         V = texcoords.y;
         Kd0 = texture(TextureImage6, vec2(U, V)).rgb;
     }
+    
 
     // Equação de Iluminação
     float lambert = max(0,dot(n,l));
