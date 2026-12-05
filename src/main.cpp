@@ -34,6 +34,7 @@
 #include "hud_vida.h"
 #include "hud_itens.h"
 #include "camera.h"
+#include "wind.h"
 
 #define BOX 7
 #define SPHERE 0
@@ -48,6 +49,8 @@
 #define WALL 11
 #define ROCK 10
 #define APPLE 12
+#define WIND 13 
+
 
 #define MAO_3P_X -1.2f
 #define MAO_3P_Y 2.3f
@@ -327,6 +330,9 @@ bool g_UsePerspectiveProjection = true;
 // Variável que controla se o texto informativo será mostrado na tela.
 bool g_ShowInfoText = true;
 
+
+
+
 // Variáveis que definem um programa de GPU (shaders). Veja função LoadShadersFromFiles().
 GLuint g_GpuProgramID = 0;
 GLint g_model_uniform;
@@ -336,6 +342,7 @@ GLint g_object_id_uniform;
 GLint g_bbox_min_uniform;
 GLint g_bbox_max_uniform;
 GLint g_material_kd_uniform;
+GLint g_wind_alpha_uniform;
 
 // Número de texturas carregadas pela função LoadTextureImage()
 GLuint g_NumLoadedTextures = 0;
@@ -389,9 +396,71 @@ void ApplyCameraCollision(Camera &cam)
     cam.view_vector = cam.lookat_l - cam.position_c;
 }
 
+// Função que desenha os efeitos visuais do vento na cena virtual.
+void DrawWindStreaks(const Wind &w, const Player &p)
+{
+    if (w.forca < 0.02f)
+        return;
+    
+    glUseProgram(g_GpuProgramID);
+
+    auto frac = [](float x) { return x - std::floor(x); };
+
+    float ang = atan2f(w.dirX, w.dirZ);
+    glm::vec3 dir(w.dirX, 0.0f, w.dirZ);
+    glm::vec3 right(w.dirZ, 0.0f, -w.dirX);
+    float t = (float)glfwGetTime();
+
+    // --- COMEÇO: guarda se o blend já estava ligado ---
+    GLboolean blendAntes = glIsEnabled(GL_BLEND);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+
+    glUniform1i(g_object_id_uniform, WIND);
+    glUniform1f(g_wind_alpha_uniform, 0.8f * std::min(1.0f, w.forca));
+
+    for (int i = 0; i < 160; ++i)
+    {
+        float rx = frac(sinf(i * 12.9898f) * 43758.5453f);
+        float ry = frac(sinf(i * 78.2330f) * 12345.6789f);
+        float rz = frac(sinf(i * 39.3460f) * 98765.4321f);
+
+        float travel = fmodf(t * (25.0f + 20.0f * rz) + i * 7.3f, 80.0f) - 40.0f;
+
+        
+        float u = (travel + 40.0f) / 80.0f;          // 0..1 ao longo do percurso
+        glm::vec3 base = glm::vec3(p.posX, p.posY, p.posZ) + right * ((rx - 0.5f) * 70.0f);
+        glm::vec3 P0 = base - dir * 40.0f;
+        glm::vec3 P3 = base + dir * 40.0f;
+        glm::vec3 P1 = P0 + dir * 25.0f + right * (12.0f * (rz - 0.5f) * 2.0f);
+        glm::vec3 P2 = P3 - dir * 25.0f - right * (12.0f * (rz - 0.5f) * 2.0f);
+        float v = 1.0f - u;
+        glm::vec3 pos = v*v*v*P0 + 3.0f*v*v*u*P1 + 3.0f*v*u*u*P2 + u*u*u*P3;
+        // tangente da curva, para orientar o risco ao longo dela
+        glm::vec3 tg = 3.0f*v*v*(P1-P0) + 6.0f*v*u*(P2-P1) + 3.0f*u*u*(P3-P2);
+        ang = atan2f(tg.x, tg.z);
+        pos.y += 0.5f + ry * 18.0f;
+
+        float len = 2.0f + 4.0f * w.forca;
+        glm::mat4 m = Matrix_Translate(pos.x, pos.y, pos.z) *
+                      Matrix_Rotate_Y(ang) *
+                      Matrix_Scale(0.04f, 0.04f, len);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject("box");
+    }
+
+    // --- FIM: restaura o estado anterior ---
+    glDepthMask(GL_TRUE);
+    if (!blendAntes)
+        glDisable(GL_BLEND);
+}
+
 Player player(0.0f, 0.0f, -150.0f);
 
 Backpack mochila;
+
+Wind vento;
 
 HandItens maos;          // itens nas mãos (teclas 1 e 2)
 MenuMochila menuMochila; // roda da mochila
@@ -640,7 +709,12 @@ int main(int argc, char *argv[])
         // Com a roda da mochila aberta o personagem fica parado
         if (!menuMochila.aberto)
             player.processaInput(window, g_CameraTheta, g_CameraPhi, deltaT, vida);
+
         player.atualizarFisica(deltaT);
+
+        vento.atualizar(deltaT);
+
+        player.aplicarVento(vento.dirX * vento.forca, vento.dirZ * vento.forca, deltaT);
 
         TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
 
@@ -845,13 +919,24 @@ int main(int argc, char *argv[])
         // Desenhando as maçãs (delegado para food.h)
         sistemaMacas.desenhar(g_model_uniform, g_object_id_uniform, APPLE, "apple_whole", DrawVirtualObject);
 
+        DrawWindStreaks(vento, player);
+
         TextRendering_ShowFramesPerSecond(window);
         hudVida.desenhar(window, vida, deltaT);
         hudItens.desenhar(window, hudVida, maos, mochila, menuMochila);
 
+        
+
+        if (vento.forca > 0.05f)
+            TextRendering_PrintString(window, "VENTO FORTE!", -0.15f, 0.85f, 1.5f);
+        else if (!vento.ativo && vento.intervalo - vento.espera < 5.0f)
+            TextRendering_PrintString(window, "Vento se aproximando...", -0.25f, 0.85f, 1.0f);
+
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
+
+
 
     glfwTerminate();
     return 0;
@@ -961,6 +1046,7 @@ void LoadShadersFromFiles()
     g_bbox_min_uniform = glGetUniformLocation(g_GpuProgramID, "bbox_min");
     g_bbox_max_uniform = glGetUniformLocation(g_GpuProgramID, "bbox_max");
     g_material_kd_uniform = glGetUniformLocation(g_GpuProgramID, "material_kd");
+    g_wind_alpha_uniform = glGetUniformLocation(g_GpuProgramID, "wind_alpha");
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
@@ -2773,6 +2859,8 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         vida.curarDano(10.0f);
     if (key == GLFW_KEY_N && action == GLFW_PRESS)
         vida.comer(10.0f);
+    if (key == GLFW_KEY_V && action == GLFW_PRESS)
+    vento.espera = vento.intervalo; // dispara uma rajada agora
 }
 
 void ErrorCallback(int error, const char *description)
