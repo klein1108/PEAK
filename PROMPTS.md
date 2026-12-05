@@ -1777,3 +1777,12 @@ Quero alterar a forma como é representada as escritas da hud da mochila. Esta a
 
 # RESPOSTA
 > Alteração em hud_itens.h
+
+# PROMPT 11
+No meu jogo possui objetos de comida (food.h) e eles aparecem no chao. Atualmente eu so consigo comer do chao, mas nao quero que funcione assim. Quero que ao apertar F meu personagem pegue o objeto na mao direita. Se slot 1 ou 2 estiver disponivel, ao clicar no numero do slot ele deve guardar o objeto nesse slot, caso contrario ele deve ficar segurando o item pra sempre, ou ate dropar (G). Atencao que o modelo 3d muda de estiver em 1 ou 3 pessoa. Deixe explicito onde alterar caso precise fazer alguma alteracao na disposicao do objeto para ficar certinho na mao do personagem.
+
+# RESPOSTA
+> Alteração em food.h
+> Alteração em hand_itens.h
+> Alteração em hud_itens.h
+> Alteração em main.cpp

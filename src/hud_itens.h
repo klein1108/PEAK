@@ -172,13 +172,15 @@ public:
     }
 
     // Nome do item na mão + atalhos (acima da barra)
-    const Item *atual = maos.itemAtual();
+    const Item *atual = maos.itemNaMao();
     if (atual)
     {
       float bx = fbw - margemD - (total * (tam + gap)) * 0.5f;
       txtPx(atual->nome, bx, baseY + tamSel + 40.0f * s, 400.0f * s);
-      txtPx(atual->ehComida() ? "[Botao dir.] Comer   [Q] Soltar" : "[Q] Soltar",
-            bx, baseY + tamSel + 66.0f * s, 520.0f * s, 0.8f);
+      std::string atalhos = maos.segurandoLivre() ? "[1/2] Guardar   [G] Soltar" : "";
+      if (atual->ehComida())
+        atalhos += atalhos.empty() ? "[Botao dir.] Comer" : "   [Botao dir.] Comer";
+      txtPx(atalhos, bx, baseY + tamSel + 66.0f * s, 520.0f * s, 0.8f);
     }
 
     // ---------- dica de interação (mirando num item do chão) ----------
@@ -298,7 +300,7 @@ public:
       };
 
       const float cartaoX = 375.0f;
-      const Item *naMao = maos.itemAtual();
+      const Item *naMao = maos.itemNaMao();
 
       // Cartão da esquerda: mão
       cartao(-cartaoX, 0, "NA MAO");

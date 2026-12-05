@@ -16,6 +16,41 @@ public:
   Item slots[N];
   int selecionado = -1; // slot que está "na mão" agora (-1 = mãos vazias)
 
+  // ===== Mão direita livre: item pego do chão com F (fora dos slots 1/2) =====
+  Item maoDireita;
+
+  bool segurandoLivre() const { return !maoDireita.vazio(); }
+
+  // O que aparece na mão: primeiro o item pego com F; senão o slot selecionado.
+  const Item *itemNaMao() const
+  {
+    if (!maoDireita.vazio())
+      return &maoDireita;
+    return itemAtual();
+  }
+
+  bool pegar(const Item &it)
+  {
+    if (segurandoLivre() || it.vazio())
+      return false;
+    maoDireita = it;
+    selecionado = -1; // esconde o item de slot que estivesse na mão
+    return true;
+  }
+
+  // 0 = guardou | 1 = mão vazia | 2 = slot ocupado (continua segurando)
+  int guardarNoSlot(int i)
+  {
+    if (i < 0 || i >= N || maoDireita.vazio())
+      return 1;
+    if (!slots[i].vazio())
+      return 2;
+    slots[i] = maoDireita;
+    maoDireita = Item();
+    selecionado = -1; // mão fica vazia; apertar o número de novo tira o item
+    return 0;
+  }
+
   // Apertar a tecla do slot: segura aquele slot; apertar de novo guarda (mão vazia).
   void alternar(int i)
   {

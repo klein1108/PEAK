@@ -108,6 +108,24 @@ struct SistemaMacas
     return melhor;
   }
 
+  // Tira a maçã do mundo e devolve o Item (usado ao apertar F).
+  Item pegar(int indice)
+  {
+    Item it = macas[indice].item;
+    macas.erase(macas.begin() + indice);
+    return it;
+  }
+
+  // Coloca um item de volta no mundo (usado ao apertar G).
+  void soltar(const Item &it, const glm::vec3 &p, float anguloY)
+  {
+    ItemMundo m;
+    m.item = it;
+    m.pos = p;
+    m.anguloY = anguloY;
+    macas.push_back(m);
+  }
+
   template <class Notificar>
   bool comer(int indice, Health &vida, Notificar &&notificar)
   {
