@@ -51,6 +51,10 @@
 #define APPLE 12
 #define WIND 13 
 #define SKY 14
+#define PALM_TRUNK 16
+#define PALM_LEAF 17
+
+
 
 
 #define MAO_3P_X -1.2f
@@ -78,9 +82,15 @@
 #define MACA_1P_ROT_Y 0.4f
 #define MACA_1P_ROT_Z 0.0f
 
-#define GROUND_DEFAULT_SX 200.0f
+
+#define GROUND_DEFAULT_SX 800.0f
 #define GROUND_DEFAULT_SY 1.0f
-#define GROUND_DEFAULT_SZ 200.0f
+#define GROUND_DEFAULT_SZ 800.0f
+
+#define WATER 15
+#define WATER_Y 0.6f
+
+#define COLLIDER_ONLY 99 
 
 #define CLIMB_REACH 0.6f
 #define MOUSE_SENS 0.0015f
@@ -170,6 +180,9 @@ void BuildRockColliders();
 bool ResolvePlayerRockCollisions(Player &p, float radius, float height);
 void BuildHemisphereRockAndAddToVirtualScene(const char *name, float radius, float height_scale = 0.85f, float noise_amp = 0.14f, float seed = 1.0f, int rings = 8, int sides = 14);
 void BuildPointedEllipsoidRockAndAddToVirtualScene(const char *name, glm::vec3 radii, float sharpness = 0.45f, float noise_amp = 0.12f, float seed = 1.0f, int rings = 10, int sides = 14);
+static void UploadMesh(const char *name, const std::vector<glm::vec3> &P, const std::vector<glm::vec3> &N,
+                       const std::vector<glm::vec2> &UV, const std::vector<GLuint> &I);
+void BuildPalmAndAddToVirtualScene(const char *name, float height, float lean, int fronds, float frondLen, float seed);
 
 // Declaração de funções auxiliares para renderizar texto dentro da janela
 // OpenGL. Estas funções estão definidas no arquivo "textrendering.cpp".
@@ -332,6 +345,15 @@ std::vector<BoxObject> g_Boxes = {
 
 };
 
+struct PalmObject
+{
+    std::string mesh;   // "palm_A" ou "palm_B"
+    glm::vec3 pos;      // base do tronco
+    float scale;
+    float rotY;
+};
+
+
 // Abaixo definimos variáveis globais utilizadas em várias funções do código.
 
 // A cena virtual é uma lista de objetos nomeados, guardados em um dicionário
@@ -392,6 +414,12 @@ GLint g_bbox_min_uniform;
 GLint g_bbox_max_uniform;
 GLint g_material_kd_uniform;
 GLint g_wind_alpha_uniform;
+GLint g_time_uniform;
+GLuint g_ShadowFBO = 0, g_ShadowTex = 0;
+const int SHADOW_RES = 2048;
+GLint g_light_vp_uniform;
+std::vector<PalmObject> g_Palms;
+std::map<std::string, float> g_PalmHeight;
 
 // Número de texturas carregadas pela função LoadTextureImage()
 GLuint g_NumLoadedTextures = 0;
@@ -505,7 +533,31 @@ void DrawWindStreaks(const Wind &w, const Player &p)
         glDisable(GL_BLEND);
 }
 
-Player player(16.6f, 0.0f, -198.0f);
+void CreateShadowMap()
+{
+    glGenTextures(1, &g_ShadowTex);
+    glActiveTexture(GL_TEXTURE7);                 // unidades 0..6 já são das texturas
+    glBindTexture(GL_TEXTURE_2D, g_ShadowTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SHADOW_RES, SHADOW_RES, 0,
+                 GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    float border[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
+
+    glGenFramebuffers(1, &g_ShadowFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, g_ShadowTex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        fprintf(stderr, "ERROR: framebuffer do shadow map incompleto\n");
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+Player player(0.55f, 0.0f, -225.0f);
 
 Backpack mochila;
 
@@ -527,6 +579,50 @@ Camera camera;
 SistemaMacas sistemaMacas;
 
 float tempoAnterior = (float)glfwGetTime();
+
+void DrawShadowCasters(const glm::mat4 &modelPersonagem)
+{
+    glUniform1i(g_object_id_uniform, ROCK);
+    for (const RockObject &r : g_Rocks)
+    {
+        glm::mat4 m = Matrix_Translate(r.pos.x, r.pos.y, r.pos.z) * Matrix_Scale(r.scale.x, r.scale.y, r.scale.z);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject(r.mesh_name.c_str());
+    }
+
+    for (const BoxObject &b : g_Boxes)
+    {
+#ifdef COLLIDER_ONLY
+        if (b.type == COLLIDER_ONLY) continue;   // caixas invisíveis não projetam sombra
+#endif
+        glUniform1i(g_object_id_uniform, b.type);
+        glm::mat4 m = Matrix_Translate(b.pos.x, b.pos.y, b.pos.z) * Matrix_Scale(b.scale.x, b.scale.y, b.scale.z);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject("box");
+    }
+
+    for (const PalmObject &pm : g_Palms)
+    {
+        glm::mat4 m = Matrix_Translate(pm.pos.x, pm.pos.y, pm.pos.z) *                          Matrix_Rotate_Y(pm.rotY) *
+                      Matrix_Scale(pm.scale, pm.scale, pm.scale);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+
+            glUniform1i(g_object_id_uniform, PALM_TRUNK);
+            DrawVirtualObject((pm.mesh + "_trunk").c_str());
+
+            glDisable(GL_CULL_FACE);   // a folha é de dupla face
+            glUniform1i(g_object_id_uniform, PALM_LEAF);
+            DrawVirtualObject((pm.mesh + "_leaves").c_str());
+            glEnable(GL_CULL_FACE);
+    }
+
+    // O personagem projeta sombra mesmo em primeira pessoa
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(modelPersonagem));
+    glUniform1i(g_object_id_uniform, CHARACTER_BODY);    DrawVirtualObject("the_peakchar_body");
+    glUniform1i(g_object_id_uniform, CHARACTER_CLOTHES); DrawVirtualObject("the_peakchar_clothes");
+    glUniform1i(g_object_id_uniform, CHARACTER_HEAD);    DrawVirtualObject("the_peakchar_head");
+    glUniform1i(g_object_id_uniform, CHARACTER_HAT);     DrawVirtualObject("the_peakchar_hat");
+}
 
 int main(int argc, char *argv[])
 {
@@ -629,6 +725,8 @@ int main(int argc, char *argv[])
 
     // Construímos a representação de objetos geométricos através de malhas de triângulos
 
+    CreateShadowMap();
+
     // Adiconando objeto que representa o chão da cena virtual
     ObjModel planemodel("../../data/plane.obj");
     ComputeNormals(&planemodel);
@@ -684,6 +782,24 @@ int main(int argc, char *argv[])
     // Construímos as caixas envolventes (colliders) das rochas, para serem utilizadas na detecção de colisões
     BuildRockColliders();
 
+    //                               nome altura lean folhas comprimento seed
+    BuildPalmAndAddToVirtualScene("palm_A", 12.0f, 0.7f, 9, 7.0f, 1.0f);
+    BuildPalmAndAddToVirtualScene("palm_B", 15.0f, 0.5f, 8, 8.0f, 4.0f);
+
+    // Posições das instâncias (ajuste para não ficarem dentro de rochas)
+    const glm::vec3 palmSpots[] = {
+        {60, 0, -85}, {-60, 0, -110},  
+        {90, 0, 30},  {30, 0, -60}, {-35, 0, -75},{-5,14,-58},{9,6,-104},{69,16,-18}};
+    for (int i = 0; i < 8; ++i)
+        g_Palms.push_back({(i % 2) ? "palm_B" : "palm_A", palmSpots[i],
+                           0.9f + 0.1f * (i % 3), i * 1.7f});
+
+    // Colisão dos troncos: caixas invisíveis, escaláveis
+    for (const PalmObject &pm : g_Palms)
+        g_Boxes.push_back({pm.pos,
+                           {1.8f * pm.scale, 0.85f * g_PalmHeight[pm.mesh] * pm.scale, 1.8f * pm.scale},
+                           COLLIDER_ONLY});
+
     // Espalha as maçãs pelo chão (y = 0)
     {
         float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
@@ -712,7 +828,7 @@ int main(int argc, char *argv[])
             return true;
         };
 
-        sistemaMacas.espalhar(15, 0.9f * (GROUND_DEFAULT_SX * 0.5f), 0.9f * (GROUND_DEFAULT_SZ * 0.5f), 12.0f, chaoMaca, livre);
+        sistemaMacas.espalhar(70, 0.9f * (GROUND_DEFAULT_SX * 0.5f), 0.9f * (GROUND_DEFAULT_SZ * 0.5f), 12.0f, chaoMaca, livre);
         printf("Macas criadas: %d\n", (int)sistemaMacas.macas.size());
     }
 
@@ -799,6 +915,59 @@ int main(int argc, char *argv[])
 
         glUseProgram(g_GpuProgramID);
 
+         const float OFFSET_MODELO = 0.0f;
+
+        float anguloCorpo = g_CameraTheta + OFFSET_MODELO;
+
+        if (player.escalando)
+            anguloCorpo = atan2f(-player.paredeNX, -player.paredeNZ) + OFFSET_MODELO;
+
+        glm::mat4 model_personagem =
+            Matrix_Translate(player.posX, player.posY, player.posZ) *
+            Matrix_Rotate_Y(anguloCorpo);
+
+        //PASSO 1: mapa de sombra (câmera ortográfica no Sol) 
+        glm::mat4 lightVP;
+        {
+            glm::vec3 sun = glm::normalize(glm::vec3(0.3f, 0.8f, -1.0f));   // IGUAL ao SUN_DIR do shader
+            const float R = 120.0f;                                         // meia-largura da área com sombra
+
+            glm::mat4 lightView = Matrix_Camera_View(glm::vec4(sun * 300.0f, 1.0f),
+                                                     glm::vec4(-sun, 0.0f),
+                                                     glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+            // centraliza a área no jogador, "travando" no tamanho do texel (evita a sombra tremer)
+            glm::vec4 cl = lightView * glm::vec4(player.posX, player.posY, player.posZ, 1.0f);
+            float texel = 2.0f * R / SHADOW_RES;
+            cl.x = floorf(cl.x / texel) * texel;
+            cl.y = floorf(cl.y / texel) * texel;
+            glm::mat4 lightProj = Matrix_Orthographic(cl.x - R, cl.x + R, cl.y - R, cl.y + R,
+                                                      cl.z + 400.0f, cl.z - 400.0f);
+            lightVP = lightProj * lightView;
+
+            glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(lightView));
+            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(lightProj));
+
+            // não pode amostrar a textura em que está desenhando
+            glActiveTexture(GL_TEXTURE7);
+            glBindTexture(GL_TEXTURE_2D, 0);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowFBO);
+            glViewport(0, 0, SHADOW_RES, SHADOW_RES);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(2.0f, 4.0f);                // reduz "acne" de sombra
+            DrawShadowCasters(model_personagem);
+            glDisable(GL_POLYGON_OFFSET_FILL);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            int fw, fh;
+            glfwGetFramebufferSize(window, &fw, &fh);
+            glViewport(0, 0, fw, fh);
+
+            glBindTexture(GL_TEXTURE_2D, g_ShadowTex);  // volta a ligar na unidade 7
+            glUniformMatrix4fv(g_light_vp_uniform, 1, GL_FALSE, glm::value_ptr(lightVP));
+        }
+
         float r = g_CameraDistance;
         float y = r * sin(g_CameraPhi);
         float z = r * cos(g_CameraPhi) * cos(g_CameraTheta);
@@ -814,7 +983,7 @@ int main(int argc, char *argv[])
         glm::mat4 projection;
 
         float nearplane = -0.1f;
-        float farplane = -500.0f;
+        float farplane = -1500.0f;
 
         if (g_UsePerspectiveProjection)
         {
@@ -855,16 +1024,7 @@ int main(int argc, char *argv[])
         glUniform1i(g_object_id_uniform, PLANE);
         DrawVirtualObject("the_plane");
 
-        const float OFFSET_MODELO = 0.0f;
-
-        float anguloCorpo = g_CameraTheta + OFFSET_MODELO;
-
-        if (player.escalando)
-            anguloCorpo = atan2f(-player.paredeNX, -player.paredeNZ) + OFFSET_MODELO;
-
-        glm::mat4 model_personagem =
-            Matrix_Translate(player.posX, player.posY, player.posZ) *
-            Matrix_Rotate_Y(anguloCorpo);
+       
 
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_personagem));
 
@@ -887,7 +1047,7 @@ int main(int argc, char *argv[])
         }
         else
         {
-            glClear(GL_DEPTH_BUFFER_BIT);
+            
 
             glm::mat4 base =
                 Matrix_Translate(camera.position_c.x, camera.position_c.y, camera.position_c.z) *
@@ -940,9 +1100,28 @@ int main(int argc, char *argv[])
             DrawVirtualObject(r.mesh_name.c_str());
         }
 
+        // Desenhamos as palmeiras
+        for (const PalmObject &pm : g_Palms)
+        {
+            glm::mat4 m = Matrix_Translate(pm.pos.x, pm.pos.y, pm.pos.z) *
+                          Matrix_Rotate_Y(pm.rotY) *
+                          Matrix_Scale(pm.scale, pm.scale, pm.scale);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+
+            glUniform1i(g_object_id_uniform, PALM_TRUNK);
+            DrawVirtualObject((pm.mesh + "_trunk").c_str());
+
+            glDisable(GL_CULL_FACE);   // a folha é de dupla face
+            glUniform1i(g_object_id_uniform, PALM_LEAF);
+            DrawVirtualObject((pm.mesh + "_leaves").c_str());
+            glEnable(GL_CULL_FACE);
+        }
+
         // Desenhamos as caixas (cubos) da cena virtual
         for (const BoxObject &b : g_Boxes)
         {
+            if (b.type == COLLIDER_ONLY)
+                continue;
             glUniform1i(g_object_id_uniform, b.type);
             glm::mat4 model_box = Matrix_Translate(b.pos.x, b.pos.y, b.pos.z) * Matrix_Scale(b.scale.x, b.scale.y, b.scale.z);
             glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_box));
@@ -971,6 +1150,26 @@ int main(int argc, char *argv[])
 
         // Desenhando as maçãs (delegado para food.h)
         sistemaMacas.desenhar(g_model_uniform, g_object_id_uniform, APPLE, "apple_whole", DrawVirtualObject);
+        
+        // Água rasa cobrindo o chão (transparente: vem depois de tudo que é opaco)
+        {
+            GLboolean blendAntes = glIsEnabled(GL_BLEND);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+
+            glUniform1i(g_object_id_uniform, WATER);
+            glUniform1f(g_time_uniform, tempoAtual);
+
+            glm::mat4 mAgua = Matrix_Translate(0.0f, WATER_Y, 0.0f) *
+                              Matrix_Scale(GROUND_DEFAULT_SX, 1.0f, GROUND_DEFAULT_SZ);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(mAgua));
+            DrawVirtualObject("the_plane");
+
+            glDepthMask(GL_TRUE);
+            if (!blendAntes)
+                glDisable(GL_BLEND);
+        }
 
         DrawWindStreaks(vento, player);
 
@@ -1113,6 +1312,8 @@ void LoadShadersFromFiles()
     g_bbox_max_uniform = glGetUniformLocation(g_GpuProgramID, "bbox_max");
     g_material_kd_uniform = glGetUniformLocation(g_GpuProgramID, "material_kd");
     g_wind_alpha_uniform = glGetUniformLocation(g_GpuProgramID, "wind_alpha");
+    g_time_uniform = glGetUniformLocation(g_GpuProgramID, "time");
+    g_light_vp_uniform = glGetUniformLocation(g_GpuProgramID, "light_vp");
 
     glUseProgram(g_GpuProgramID);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
@@ -1122,6 +1323,7 @@ void LoadShadersFromFiles()
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage4"), 4);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage5"), 5);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage6"), 6);
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "ShadowMap"), 7);
     glUseProgram(0);
 }
 
@@ -2408,6 +2610,169 @@ void BuildBoxAndAddToVirtualScene(const char *name)
     obj.bbox_min = glm::vec3(-h, 0.0f, -h);
     obj.bbox_max = glm::vec3(h, 1.0f, h);
     g_VirtualScene[name] = obj;
+}
+
+static void UploadMesh(const char *name, const std::vector<glm::vec3> &P, const std::vector<glm::vec3> &N,
+                       const std::vector<glm::vec2> &UV, const std::vector<GLuint> &I)
+{
+    std::vector<float> pos, nor, uv;
+    glm::vec3 bmin(1e9f), bmax(-1e9f);
+    for (size_t i = 0; i < P.size(); ++i)
+    {
+        pos.insert(pos.end(), {P[i].x, P[i].y, P[i].z, 1.0f});
+        nor.insert(nor.end(), {N[i].x, N[i].y, N[i].z, 0.0f});
+        uv.insert(uv.end(), {UV[i].x, UV[i].y});
+        bmin = glm::min(bmin, P[i]);
+        bmax = glm::max(bmax, P[i]);
+    }
+
+    GLuint vao;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    auto upload = [](const std::vector<float> &data, GLuint location, GLint dims)
+    {
+        GLuint vbo;
+        glGenBuffers(1, &vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+        glVertexAttribPointer(location, dims, GL_FLOAT, GL_FALSE, 0, 0);
+        glEnableVertexAttribArray(location);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    };
+    upload(pos, 0, 4);
+    upload(nor, 1, 4);
+    upload(uv, 2, 2);
+
+    GLuint ebo;
+    glGenBuffers(1, &ebo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, I.size() * sizeof(GLuint), I.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+
+    SceneObject obj;
+    obj.name = name;
+    obj.first_index = 0;
+    obj.num_indices = I.size();
+    obj.rendering_mode = GL_TRIANGLES;
+    obj.vertex_array_object_id = vao;
+    obj.bbox_min = bmin;
+    obj.bbox_max = bmax;
+    g_VirtualScene[name] = obj;
+}
+
+// Gera name+"_trunk" e name+"_leaves"
+void BuildPalmAndAddToVirtualScene(const char *name, float height, float lean, int fronds, float frondLen, float seed)
+{
+    const float PI = 3.14159265f, PI2 = 6.2831853f;
+    g_PalmHeight[name] = height;
+
+    // linha central do tronco (curvada), t em [0,1]
+    auto center = [&](float t)
+    {
+        return glm::vec3(lean * t * t + 0.12f * (sinf(t * 5.0f + seed) - sinf(seed)), height * t, 0.0f);
+    };
+
+    auto addNormals = [](const std::vector<glm::vec3> &P, const std::vector<GLuint> &I)
+    {
+        std::vector<glm::vec3> N(P.size(), glm::vec3(0.0f));
+        for (size_t t = 0; t < I.size(); t += 3)
+        {
+            glm::vec3 fn = glm::cross(P[I[t + 1]] - P[I[t]], P[I[t + 2]] - P[I[t]]);
+            for (int k = 0; k < 3; ++k)
+                N[I[t + k]] += fn;
+        }
+        for (glm::vec3 &n : N)
+            n = glm::length(n) > 1e-8f ? glm::normalize(n) : glm::vec3(0, 1, 0);
+        return N;
+    };
+
+    // ---------- TRONCO ----------
+    {
+        const int S = 14, SIDES = 10;
+        std::vector<glm::vec3> P;
+        std::vector<glm::vec2> UV;
+        std::vector<GLuint> I;
+
+        for (int j = 0; j <= S; ++j)
+        {
+            float t = (float)j / S;
+            glm::vec3 c = center(t);
+            float r = (0.65f - 0.30f * t) * (1.0f + 0.6f * powf(1.0f - t, 8.0f)); // base alargada
+            for (int i = 0; i < SIDES; ++i)
+            {
+                float a = PI2 * i / SIDES;
+                P.push_back(c + glm::vec3(r * cosf(a), 0.0f, r * sinf(a)));
+                UV.push_back({(float)i / SIDES, t * height});
+            }
+        }
+        for (int j = 0; j < S; ++j)
+            for (int i = 0; i < SIDES; ++i)
+            {
+                int n = (i + 1) % SIDES;
+                GLuint a = j * SIDES + i, b = j * SIDES + n, c = (j + 1) * SIDES + n, d = (j + 1) * SIDES + i;
+                float am = PI2 * (i + 0.5f) / SIDES;
+                glm::vec3 want(cosf(am), 0.0f, sinf(am));
+                GLuint tri[2][3] = {{a, b, c}, {a, c, d}};
+                for (auto &tr : tri)
+                {
+                    glm::vec3 fn = glm::cross(P[tr[1]] - P[tr[0]], P[tr[2]] - P[tr[0]]);
+                    if (glm::dot(fn, want) < 0.0f)   // garante a face voltada para fora
+                        std::swap(tr[1], tr[2]);
+                    I.insert(I.end(), {tr[0], tr[1], tr[2]});
+                }
+            }
+        UploadMesh((std::string(name) + "_trunk").c_str(), P, addNormals(P, I), UV, I);
+    }
+
+    // ---------- FOLHAS (faixas em Bézier cúbica) ----------
+    {
+        const int K = 10;
+        std::vector<glm::vec3> P;
+        std::vector<glm::vec2> UV;
+        std::vector<GLuint> I;
+        glm::vec3 top = center(1.0f) + glm::vec3(0.0f, 0.2f, 0.0f);
+        glm::vec3 up(0, 1, 0);
+
+        for (int f = 0; f < fronds; ++f)
+        {
+            float phi = PI2 * f / fronds + 0.5f * sinf(seed * 3.1f + f * 2.3f);
+            float L = frondLen * (0.85f + 0.3f * (0.5f + 0.5f * sinf(seed + f * 4.7f)));
+            float lift = 0.35f + 0.5f * (0.5f + 0.5f * sinf(f * 1.9f + seed));
+            glm::vec3 d(cosf(phi), 0.0f, sinf(phi));
+            glm::vec3 side(-d.z, 0.0f, d.x);
+
+            glm::vec3 P0 = top;
+            glm::vec3 P1 = top + d * (0.30f * L) + up * (0.50f * L * lift);
+            glm::vec3 P2 = top + d * (0.70f * L) + up * (0.55f * L * lift);
+            glm::vec3 P3 = top + d * (0.95f * L) + up * (L * (0.5f * lift - 0.35f)); // ponta cai
+
+            GLuint base = (GLuint)P.size();
+            for (int k = 0; k <= K; ++k)
+            {
+                float t = (float)k / K, u = 1.0f - t;
+                glm::vec3 c = u*u*u*P0 + 3.0f*u*u*t*P1 + 3.0f*u*t*t*P2 + t*t*t*P3;
+                float w = 0.14f * L * sinf(PI * powf(t, 0.75f));   // largura da folha
+                P.push_back(c - side * w + glm::vec3(0, -0.35f * w, 0)); UV.push_back({0.0f, t});
+                P.push_back(c);                                           UV.push_back({0.5f, t});
+                P.push_back(c + side * w + glm::vec3(0, -0.35f * w, 0)); UV.push_back({1.0f, t});
+            }
+            for (int k = 0; k < K; ++k)
+                for (int col = 0; col < 2; ++col)
+                {
+                    GLuint a = base + 3 * k + col, b = base + 3 * k + col + 1;
+                    GLuint c = base + 3 * (k + 1) + col + 1, e = base + 3 * (k + 1) + col;
+                    GLuint tri[2][3] = {{a, b, c}, {a, c, e}};
+                    for (auto &tr : tri)
+                    {
+                        glm::vec3 fn = glm::cross(P[tr[1]] - P[tr[0]], P[tr[2]] - P[tr[0]]);
+                        if (glm::dot(fn, up) < 0.0f)
+                            std::swap(tr[1], tr[2]);
+                        I.insert(I.end(), {tr[0], tr[1], tr[2]});
+                    }
+                }
+        }
+        UploadMesh((std::string(name) + "_leaves").c_str(), P, addNormals(P, I), UV, I);
+    }
 }
 
 GLuint LoadShader_Vertex(const char *filename)

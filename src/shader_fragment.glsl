@@ -34,6 +34,9 @@ uniform mat4 projection;
 #define APPLE 12
 #define WIND 13
 #define SKY 14
+#define WATER 15
+#define PALM_TRUNK 16
+#define PALM_LEAF 17
 
 
 uniform int object_id;
@@ -47,6 +50,13 @@ uniform vec3 material_kd;
 
 // Variável do Vento
 uniform float wind_alpha;
+
+
+uniform mat4 light_vp;
+uniform sampler2D ShadowMap;
+
+// Variável de tempo usada para simular ondas
+uniform float time;
 
 // Variáveis para acesso das imagens de textura
 uniform sampler2D TextureImage0;
@@ -65,6 +75,7 @@ out vec4 color;
 #define M_PI_2 1.57079632679489661923
 
 // SOL: direção fixa, do ponto em direção à luz (vem de trás e de cima do jogador no spawn)
+
 const vec3 SUN_DIR   = normalize(vec3(0.3, 0.8, -1.0));
 const vec3 SUN_COLOR = vec3(1.0, 0.95, 0.82);
 
@@ -83,6 +94,23 @@ float vnoise(vec2 p)
 float fbm(vec2 p)
 {
     return 0.5 * vnoise(p) + 0.25 * vnoise(p * 2.0) + 0.125 * vnoise(p * 4.0);
+}
+
+float ShadowFactor(vec4 pw, vec3 N)
+{
+    // desloca o ponto ao longo da normal: tira o "acne" sem precisar de bias grande
+    vec4 pl = light_vp * vec4(pw.xyz + N * 0.35, 1.0);
+    vec3 sc = pl.xyz / pl.w * 0.5 + 0.5;
+    if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0)
+        return 1.0;                                  // fora do mapa: iluminado
+
+    float bias = 0.0003;
+    vec2 texel = 1.0 / vec2(textureSize(ShadowMap, 0));
+    float lit = 0.0;
+    for (int i = -1; i <= 1; ++i)                    // PCF 3x3: borda suave
+        for (int j = -1; j <= 1; ++j)
+            lit += (sc.z - bias <= texture(ShadowMap, sc.xy + vec2(i, j) * texel).r) ? 1.0 : 0.0;
+    return lit / 9.0;
 }
 
 void main()
@@ -136,6 +164,29 @@ void main()
     // normais de cada vértice.
     vec4 n = normalize(normal);
     
+        if (object_id == WATER)
+    {
+        // Ondulações: perturbam a normal com ondas em coordenadas de mundo
+        float dx = 0.08 * (cos(p.x * 0.9 + time * 1.3) + cos((p.x + p.z) * 0.5 + time * 0.8));
+        float dz = 0.08 * (cos(p.z * 1.1 - time * 1.1) + cos((p.x + p.z) * 0.5 + time * 0.8));
+        vec3 Nw = normalize(vec3(-dx, 1.0, -dz));
+        vec3 Vw = normalize((camera_position - p).xyz);
+        vec3 Hw = normalize(SUN_DIR + Vw);
+
+        float fres  = pow(1.0 - max(dot(Nw, Vw), 0.0), 3.0);
+        float diffw = max(dot(Nw, SUN_DIR), 0.0);
+        float specw = pow(max(dot(Nw, Hw), 0.0), 120.0);
+
+        vec3 shallow = vec3(0.30, 0.80, 0.70);
+        vec3 deep    = vec3(0.05, 0.35, 0.55);
+        vec3 rgb = mix(shallow, deep, 0.35) * (0.55 + 0.45 * diffw);
+        rgb = mix(rgb, vec3(0.78, 0.90, 1.00), fres * 0.6);   // reflexo do céu
+        rgb += SUN_COLOR * specw * 1.5;                       // brilho do Sol
+
+        float alpha = mix(0.55, 0.85, fres);                  // transparência
+        color = vec4(pow(rgb, vec3(1.0 / 2.2)), alpha);
+        return;
+    }
 
     // Coordenadas de textura U e V
     float U = 0.0;
@@ -276,6 +327,17 @@ void main()
         U = texcoords.x;
         V = texcoords.y;
         Kd0 = texture(TextureImage6, vec2(U, V)).rgb;
+    } else if (object_id == PALM_TRUNK) {
+        float ring = step(0.5, fract(texcoords.y / 0.9));      // anéis do tronco
+        Kd0 = mix(vec3(0.34, 0.21, 0.11), vec3(0.50, 0.33, 0.17), ring);
+    } else if (object_id == PALM_LEAF) {
+        float edge  = abs(texcoords.x - 0.5) * 2.0;             // 0 = nervura, 1 = borda
+        float teeth = abs(sin(texcoords.y * 3.14159 * 14.0));   // folíolos
+        if (edge > 0.25 + 0.75 * teeth)
+            discard;                                            // recorta a folha em "penas"
+        Kd0 = mix(vec3(0.10, 0.42, 0.14), vec3(0.42, 0.80, 0.22), edge);
+        if (edge < 0.07)
+            Kd0 = vec3(0.45, 0.38, 0.15);                       // nervura central
     }
     
     // --- Coeficientes especulares por objeto (ks = intensidade, shin = brilho) ---
@@ -292,6 +354,10 @@ void main()
 
     // --- Modelo de Blinn-Phong (luz direcional = Sol) ---
     vec3 N = normalize(n.xyz);
+
+    if (object_id == PALM_LEAF && !gl_FrontFacing)
+    N = -N;   // folha de dupla face: inverte a normal do lado de trás
+    
     vec3 L = SUN_DIR;
     vec3 V2 = normalize((camera_position - p).xyz);
     vec3 H = normalize(L + V2);                       // vetor half-way
@@ -302,7 +368,8 @@ void main()
     float diff = max(dot(N, L), 0.0);
     float spec = (diff > 0.0) ? pow(max(dot(N, H), 0.0), shin) : 0.0;
 
-    color.rgb = Kd0 * ambient + Kd0 * SUN_COLOR * diff + SUN_COLOR * ks * spec;
+    float sh = (diff > 0.0) ? ShadowFactor(p, N) : 1.0;
+    color.rgb = Kd0 * ambient + sh * (Kd0 * SUN_COLOR * diff + SUN_COLOR * ks * spec);
 
     // NOTE: Se você quiser fazer o rendering de objetos transparentes, é
     // necessário:
