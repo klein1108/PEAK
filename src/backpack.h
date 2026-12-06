@@ -15,7 +15,8 @@
 enum class TipoItem
 {
   Generico,
-  Comida
+  Comida,
+  Cura
 };
 
 struct Item
@@ -25,14 +26,16 @@ struct Item
   float pesoKG;
   TipoItem tipo;
   float valorFome;
+  float valorCura; // pontos de dano curados (kit de socorro)
 
-  Item() : id(0), nome(), pesoKG(0.0f), tipo(TipoItem::Generico), valorFome(0.0f) {}
+  Item() : id(0), nome(), pesoKG(0.0f), tipo(TipoItem::Generico), valorFome(0.0f), valorCura(0.0f) {}
   Item(int id_, const std::string &nome_, float peso_,
-       TipoItem tipo_ = TipoItem::Generico, float fome_ = 0.0f)
-      : id(id_), nome(nome_), pesoKG(peso_), tipo(tipo_), valorFome(fome_) {}
+       TipoItem tipo_ = TipoItem::Generico, float fome_ = 0.0f, float cura_ = 0.0f)
+      : id(id_), nome(nome_), pesoKG(peso_), tipo(tipo_), valorFome(fome_), valorCura(cura_) {}
 
   bool vazio() const { return id == 0; }
   bool ehComida() const { return !vazio() && tipo == TipoItem::Comida; }
+  bool ehCura() const { return !vazio() && tipo == TipoItem::Cura; }
 };
 
 enum class AddingResult

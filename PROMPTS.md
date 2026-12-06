@@ -1786,3 +1786,16 @@ No meu jogo possui objetos de comida (food.h) e eles aparecem no chao. Atualment
 > Alteração em hand_itens.h
 > Alteração em hud_itens.h
 > Alteração em main.cpp
+
+# PROMPT 12
+Estou fazendo um jogo inspirado em PEAK para um trabalho. Quero fazer algumas alteracoes no kit de cura.
+1) Quero diminuir um pouco o seu tamanho.
+2) Quero poder pegar ele na mao (1 e terceira pessoa do objeto 3d do personagem) e poder colocar ele na mochila (com o seu nomezinho). Da mesma forma como é feito com a maca
+
+# RESPOSTA
+
+Alteração no arquivo
+> main.cpp
+> medkit.h
+> backpack.h
+> hud_itens.h

@@ -37,6 +37,7 @@ uniform mat4 projection;
 #define WATER 15
 #define PALM_TRUNK 16
 #define PALM_LEAF 17
+#define MEDKIT 18
 
 
 uniform int object_id;
@@ -321,7 +322,7 @@ void main()
         Kd0 = texture(TextureImage1, vec2(U,V)).rgb;
     } else if (object_id == HAND) {
          Kd0 = texture(TextureImage2, vec2(0.5, 0.5)).rgb;
-    } else if (object_id == BACKPACK) {
+    } else if (object_id == BACKPACK || object_id == MEDKIT) {
         Kd0 = material_kd;
     } else if (object_id == APPLE) {
         U = texcoords.x;
@@ -347,7 +348,7 @@ void main()
     else if (object_id == PLANE) { ks = 0.03; shin = 8.0;  }
     else if (object_id == BOX)   { ks = 0.08; shin = 12.0; }
     else if (object_id == APPLE) { ks = 0.70; shin = 64.0; }
-    else if (object_id == BACKPACK) { ks = 0.15; shin = 24.0; }
+    else if (object_id == BACKPACK || object_id == MEDKIT) { ks = 0.15; shin = 24.0; }
     else if (object_id == HAND || object_id == CHARACTER_BODY ||
              object_id == CHARACTER_HEAD || object_id == CHARACTER_CLOTHES ||
              object_id == CHARACTER_HAT) { ks = 0.15; shin = 24.0; }
@@ -388,5 +389,4 @@ void main()
     // Cor final com correção gamma, considerando monitor sRGB.
     // Veja https://en.wikipedia.org/w/index.php?title=Gamma_correction&oldid=751281772#Windows.2C_Mac.2C_sRGB_and_TV.2Fvideo_standard_gammas
     color.rgb = pow(color.rgb, vec3(1.0,1.0,1.0)/2.2);
-} 
-
+}

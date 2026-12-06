@@ -28,6 +28,7 @@
 #include "matrices.h"
 #include "backpack.h"
 #include "food.h"
+#include "medkit.h"
 #include "hand_itens.h"
 #include "character.h"
 #include "health.h"
@@ -53,6 +54,10 @@
 #define SKY 14
 #define PALM_TRUNK 16
 #define PALM_LEAF 17
+#define MEDKIT 18 // kit de primeiros socorros (igual ao BACKPACK no shader: cor vem do material)
+
+// Modelo do kit (renomeie o arquivo e o .mtl sem espaços e ajuste o "mtllib" dentro do .obj)
+#define KIT_MODELO "../../data/first_aid_kit.obj"
 
 #define MAO_3P_X -1.2f
 #define MAO_3P_Y 2.3f
@@ -73,6 +78,24 @@
 #define MACA_1P_ROT_X 0.0f
 #define MACA_1P_ROT_Y 0.4f
 #define MACA_1P_ROT_Z 0.0f
+
+// ---- Kit de socorro na mao (ajuste aqui posicao / tamanho / rotacao) ----
+// TAMANHO = maior dimensao do kit, em unidades do mundo
+#define KIT_3P_X MAO_3P_X
+#define KIT_3P_Y MAO_3P_Y
+#define KIT_3P_Z MAO_3P_Z
+#define KIT_3P_TAMANHO 0.9f
+#define KIT_3P_ROT_X 0.0f
+#define KIT_3P_ROT_Y 0.0f
+#define KIT_3P_ROT_Z 0.0f
+
+#define KIT_1P_X -0.6f
+#define KIT_1P_Y -0.35f
+#define KIT_1P_Z 1.3f
+#define KIT_1P_TAMANHO 0.55f
+#define KIT_1P_ROT_X 0.0f
+#define KIT_1P_ROT_Y 0.4f
+#define KIT_1P_ROT_Z 0.0f
 
 #define GROUND_DEFAULT_SX 800.0f
 #define GROUND_DEFAULT_SY 1.0f
@@ -96,7 +119,6 @@ struct ObjModel
     // Veja: https://github.com/syoyo/tinyobjloader
     ObjModel(const char *filename, const char *basepath = NULL, bool triangulate = true)
     {
-        printf("Carregando objetos do arquivo \"%s\"...\n", filename);
 
         // Se basepath == NULL, então setamos basepath como o dirname do
         // filename, para que os arquivos MTL sejam corretamente carregados caso
@@ -135,10 +157,7 @@ struct ObjModel
                         filename);
                 throw std::runtime_error("Objeto sem nome.");
             }
-            printf("- Objeto '%s'\n", shapes[shape].name.c_str());
         }
-
-        printf("OK.\n");
     }
 };
 
@@ -209,6 +228,7 @@ void DesenharItemMao(const Item &item, const glm::mat4 &modelo);
 void DesenharItemNaMao(const Item &item, bool primeiraPessoa, const glm::mat4 &ref, float anim);
 bool ComerDaMao();
 void SoltarDaMao();
+int AlvoMirado(int &idx); // 0 = nada, 1 = maca, 2 = kit (idx = indice na lista correspondente)
 
 // Trecho de um objeto que usa um único material (cor Kd do arquivo .mtl)
 struct SubMesh
@@ -562,6 +582,8 @@ Camera camera;
 
 SistemaMacas sistemaMacas;
 
+SistemaKits sistemaKits; // kits de primeiros socorros (curam dano)
+
 // ====================== Superfície superior dos props ======================
 // Usada para pôr maçãs/mochilas SOBRE rochas e caixas (e não no chão base).
 struct SuperficieHit
@@ -575,25 +597,33 @@ struct SuperficieHit
 // Raio vertical (de cima para baixo) contra um triângulo, em (x, z).
 static bool RaioParaBaixoTri(const Tri &t, float x, float z, float &y, float &ny)
 {
+    // Teste barato primeiro (ponto dentro do triângulo em XZ): quase todos os triângulos
+    // são descartados aqui, sem calcular produto vetorial nem raiz quadrada.
+    float d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
+    if (std::fabs(d) < 1e-9f)
+        return false;
+    float inv = 1.0f / d;
+    float l1 = ((t.b.z - t.c.z) * (x - t.c.x) + (t.c.x - t.b.x) * (z - t.c.z)) * inv;
+    if (l1 < 0.0f)
+        return false;
+    float l2 = ((t.c.z - t.a.z) * (x - t.c.x) + (t.a.x - t.c.x) * (z - t.c.z)) * inv;
+    if (l2 < 0.0f)
+        return false;
+    float l3 = 1.0f - l1 - l2;
+    if (l3 < 0.0f)
+        return false;
+
+    // Só nos triângulos que o raio acerta calculamos a normal (para descartar os quase verticais)
     glm::vec3 n = glm::cross(t.b - t.a, t.c - t.a);
     float len = glm::length(n);
     if (len < 1e-8f)
         return false;
-    n /= len;
-    if (std::fabs(n.y) < 1e-3f)
-        return false;
-
-    float d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
-    if (std::fabs(d) < 1e-9f)
-        return false;
-    float l1 = ((t.b.z - t.c.z) * (x - t.c.x) + (t.c.x - t.b.x) * (z - t.c.z)) / d;
-    float l2 = ((t.c.z - t.a.z) * (x - t.c.x) + (t.a.x - t.c.x) * (z - t.c.z)) / d;
-    float l3 = 1.0f - l1 - l2;
-    if (l1 < 0.0f || l2 < 0.0f || l3 < 0.0f)
+    float nyAbs = std::fabs(n.y / len);
+    if (nyAbs < 1e-3f)
         return false;
 
     y = l1 * t.a.y + l2 * t.b.y + l3 * t.c.y;
-    ny = std::fabs(n.y);
+    ny = nyAbs;
     return true;
 }
 
@@ -861,14 +891,6 @@ int main(int argc, char *argv[])
     glfwGetFramebufferSize(window, &fbw, &fbh);
     FramebufferSizeCallback(window, fbw, fbh);
 
-    // Imprimimos no terminal informações sobre a GPU do sistema
-    const GLubyte *vendor = glGetString(GL_VENDOR);
-    const GLubyte *renderer = glGetString(GL_RENDERER);
-    const GLubyte *glversion = glGetString(GL_VERSION);
-    const GLubyte *glslversion = glGetString(GL_SHADING_LANGUAGE_VERSION);
-
-    printf("GPU: %s, %s, OpenGL %s, GLSL %s\n", vendor, renderer, glversion, glslversion);
-
     // Carregamos os shaders de vértices e de fragmentos que serão utilizados
     // para renderização. Veja slides 180-200 do documento Aula_03_Rendering_Pipeline_Grafico.pdf.
     LoadShadersFromFiles();
@@ -912,6 +934,32 @@ int main(int argc, char *argv[])
     ObjModel applemodel("../../data/apple.obj");
     ComputeNormals(&applemodel);
     BuildTrianglesAndAddToVirtualScene(&applemodel);
+
+    // Kit de primeiros socorros. Se o arquivo não carregar, o jogo segue sem os kits.
+    try
+    {
+        ObjModel kitmodel(KIT_MODELO);
+        // prefixo nas shapes: evita colidir com nomes de outros modelos em g_VirtualScene
+        for (tinyobj::shape_t &sh : kitmodel.shapes)
+            sh.name = "kit_" + sh.name;
+        ComputeNormals(&kitmodel);
+        BuildTrianglesAndAddToVirtualScene(&kitmodel);
+
+        glm::vec3 kmin(1e9f), kmax(-1e9f);
+        for (const tinyobj::shape_t &sh : kitmodel.shapes)
+        {
+            const SceneObject &o = g_VirtualScene[sh.name];
+            kmin = glm::min(kmin, o.bbox_min);
+            kmax = glm::max(kmax, o.bbox_max);
+            sistemaKits.formas.push_back(sh.name);
+        }
+        sistemaKits.calibrar(kmin, kmax);
+    }
+    catch (const std::exception &e)
+    {
+        fprintf(stderr, "AVISO: kit de primeiros socorros nao carregado (%s). Confira KIT_MODELO.\n", e.what());
+        sistemaKits.formas.clear();
+    }
 
     // (As mochilas e as maçãs são posicionadas mais abaixo, depois de BuildRockColliders(),
     //  porque precisam da geometria das rochas para achar o topo de cada uma.)
@@ -993,7 +1041,6 @@ int main(int argc, char *argv[])
         const float alcX = std::max(std::fabs(ap.bbox_min.x), std::fabs(ap.bbox_max.x));
         const float alcZ = std::max(std::fabs(ap.bbox_min.z), std::fabs(ap.bbox_max.z));
         const float raioMaca = std::max(1.0f, std::hypot(alcX, alcZ) * sistemaMacas.escala * 1.15f);
-        printf("Raio livre exigido para a maca: %.2f\n", raioMaca);
 
         std::vector<glm::vec3> evitar = {mochila.pos};
         for (const Backpack &b : mochilasExtras)
@@ -1015,21 +1062,48 @@ int main(int argc, char *argv[])
             glm::vec3 p;
             if (!EscolherPontoNoProp(prop, rng, evitar, 2.0f, ALTURA_MIN, raioMaca, p))
             {
-                printf("Prop %d: sem espaco plano >= %.0f m para uma maca, sem maca\n", prop, ALTURA_MIN);
                 continue;
             }
-            printf("Prop %d: maca em (%.1f, %.1f, %.1f)\n", prop, p.x, p.y, p.z);
             sistemaMacas.adicionar(glm::vec3(p.x, p.y + chaoMaca, p.z), ang(rng));
         }
-        printf("Macas criadas: %d (uma por prop)\n", (int)sistemaMacas.macas.size());
     }
 
-    // teste temporario
-    for (const char *n : {"the_peakchar_body", "the_peakchar_head", "the_peakchar_hat"})
+    // ---- Kits de primeiros socorros espalhados pelo mapa (cada um num prop diferente) ----
+    if (!sistemaKits.formas.empty())
     {
-        SceneObject &o = g_VirtualScene[n];
-        printf("%s: x[%.2f, %.2f] y[%.2f, %.2f] z[%.2f, %.2f]\n", n,
-               o.bbox_min.x, o.bbox_max.x, o.bbox_min.y, o.bbox_max.y, o.bbox_min.z, o.bbox_max.z);
+        const int NUM_KITS = 8;            // quantidade de kits no mapa
+        const float ALTURA_MIN_KIT = 3.0f; // qualquer prop acima do chão base serve
+
+        std::vector<glm::vec3> evitarKit = {mochila.pos};
+        for (const Backpack &b : mochilasExtras)
+            evitarKit.push_back(b.pos);
+        for (const ItemMundo &m : sistemaMacas.macas)
+            evitarKit.push_back(m.pos);
+
+        std::mt19937 rngKit(std::random_device{}());
+        std::uniform_real_distribution<float> angKit(0.0f, 6.2831853f);
+
+        std::vector<int> propsKit;
+        const int totalPropsKit = (int)(g_Rocks.size() + g_Boxes.size());
+        for (int prop = 0; prop < totalPropsKit; ++prop)
+        {
+            if (prop >= (int)g_Rocks.size() && g_Boxes[prop - g_Rocks.size()].type == COLLIDER_ONLY)
+                continue;
+            propsKit.push_back(prop);
+        }
+        std::shuffle(propsKit.begin(), propsKit.end(), rngKit);
+
+        sistemaKits.kits.clear();
+        for (int prop : propsKit)
+        {
+            if ((int)sistemaKits.kits.size() >= NUM_KITS)
+                break;
+            glm::vec3 p;
+            if (!EscolherPontoNoProp(prop, rngKit, evitarKit, 3.0f, ALTURA_MIN_KIT, sistemaKits.raio, p))
+                continue;
+            sistemaKits.adicionar(p, angKit(rngKit));
+            evitarKit.push_back(p);
+        }
     }
 
     if (argc > 1)
@@ -1403,6 +1477,9 @@ int main(int argc, char *argv[])
         // Desenhando as maçãs (delegado para food.h)
         sistemaMacas.desenhar(g_model_uniform, g_object_id_uniform, APPLE, "apple_whole", DrawVirtualObject);
 
+        // Kits de primeiros socorros (cada shape com a cor Kd do seu material)
+        sistemaKits.desenhar(g_model_uniform, g_object_id_uniform, MEDKIT, DrawVirtualObjectMaterials);
+
         // Água rasa cobrindo o chão (transparente: vem depois de tudo que é opaco)
         {
             GLboolean blendAntes = glIsEnabled(GL_BLEND);
@@ -1428,9 +1505,15 @@ int main(int argc, char *argv[])
         TextRendering_ShowFramesPerSecond(window);
         hudVida.desenhar(window, vida, deltaT);
         std::string dica;
-        if (!menuMochila.aberto && !maos.segurandoLivre() &&
-            sistemaMacas.mirada(player, g_CameraTheta) >= 0)
-            dica = "[F] Pegar Maca";
+        if (!menuMochila.aberto && !maos.segurandoLivre())
+        {
+            int idxDica;
+            int alvoDica = AlvoMirado(idxDica);
+            if (alvoDica == 1)
+                dica = "[F] Pegar Maca";
+            else if (alvoDica == 2)
+                dica = "[F] Pegar Kit de Socorro";
+        }
         hudItens.desenhar(window, hudVida, maos, mochila, menuMochila, dica,
                           g_MsgTempo > 0.0f ? g_MsgHud : std::string());
 
@@ -1458,7 +1541,6 @@ int main(int argc, char *argv[])
 // Função que carrega uma imagem para ser utilizada como textura
 void LoadTextureImage(const char *filename)
 {
-    printf("Carregando imagem \"%s\"... ", filename);
 
     stbi_set_flip_vertically_on_load(true);
     int width;
@@ -1471,8 +1553,6 @@ void LoadTextureImage(const char *filename)
         fprintf(stderr, "ERROR: Cannot open image file \"%s\".\n", filename);
         std::exit(EXIT_FAILURE);
     }
-
-    printf("OK (%dx%d).\n", width, height);
 
     GLuint texture_id;
     GLuint sampler_id;
@@ -2010,7 +2090,6 @@ void BuildRockColliders()
                 r.bmax = glm::max(r.bmax, vs[k]);
             }
         }
-        printf("Colisor %s: %d triangulos\n", r.mesh_name.c_str(), (int)r.tris.size());
     }
 }
 
@@ -3400,6 +3479,27 @@ void DesenharItemMao(const Item &item, const glm::mat4 &modelo)
 // ref = model_personagem (3ª pessoa) ou "base" da câmera (1ª pessoa)
 void DesenharItemNaMao(const Item &item, bool primeiraPessoa, const glm::mat4 &ref, float anim)
 {
+    if (item.id == ITEM_KIT && !sistemaKits.formas.empty())
+    {
+        const float e = (primeiraPessoa ? KIT_1P_TAMANHO : KIT_3P_TAMANHO) / sistemaKits.maiorDim;
+        glm::mat4 m;
+        if (primeiraPessoa)
+            m = ref * Matrix_Translate(KIT_1P_X, KIT_1P_Y + anim, KIT_1P_Z) *
+                Matrix_Rotate_Z(KIT_1P_ROT_Z) * Matrix_Rotate_Y(KIT_1P_ROT_Y) * Matrix_Rotate_X(KIT_1P_ROT_X) *
+                Matrix_Scale(e, e, e);
+        else
+            m = ref * Matrix_Translate(KIT_3P_X, KIT_3P_Y, KIT_3P_Z) *
+                Matrix_Rotate_Z(KIT_3P_ROT_Z) * Matrix_Rotate_Y(KIT_3P_ROT_Y) * Matrix_Rotate_X(KIT_3P_ROT_X) *
+                Matrix_Scale(e, e, e);
+        m = m * Matrix_Translate(-sistemaKits.centro.x, -sistemaKits.centro.y, -sistemaKits.centro.z); // pivo no centro
+
+        glUniform1i(g_object_id_uniform, MEDKIT);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        for (const std::string &nome : sistemaKits.formas)
+            DrawVirtualObjectMaterials(nome.c_str());
+        return;
+    }
+
     if (item.id != ITEM_MACA)
     {
         // itens genéricos continuam como caixa colorida (transformações originais)
@@ -3438,35 +3538,88 @@ void DesenharItemNaMao(const Item &item, bool primeiraPessoa, const glm::mat4 &r
     DrawVirtualObject("apple_whole");
 }
 
+// Consome um item da mão. Retorna 0 = nao e consumivel, 1 = consumido, 2 = nao deu (ex.: sem dano para curar)
+static int ConsumirItem(const Item &it)
+{
+    if (it.ehComida())
+    {
+        vida.comer(it.valorFome);
+        MostrarMensagem("Comeu: " + it.nome);
+        return 1;
+    }
+    if (it.ehCura())
+    {
+        if (!sistemaKits.precisaCura(vida))
+        {
+            MostrarMensagem("Voce nao esta ferido");
+            return 2;
+        }
+        float curou = sistemaKits.aplicarCura(vida, it.valorCura);
+        MostrarMensagem("Kit usado: curou " + std::to_string((int)(curou + 0.5f)) + " de dano");
+        return 1;
+    }
+    return 0;
+}
+
+// Botao direito: come / usa o que esta na mao
 bool ComerDaMao()
 {
     if (maos.segurandoLivre())
     {
-        if (!maos.maoDireita.ehComida())
-        {
-            MostrarMensagem("Isso nao e comida");
-            return true;
-        }
-        vida.comer(maos.maoDireita.valorFome);
-        MostrarMensagem("Comeu: " + maos.maoDireita.nome);
-        maos.maoDireita = Item();
+        int r = ConsumirItem(maos.maoDireita);
+        if (r == 0)
+            MostrarMensagem("Isso nao e comida nem kit");
+        else if (r == 1)
+            maos.maoDireita = Item();
         return true;
     }
     if (const Item *it = maos.itemAtual())
-        if (it->ehComida())
-        {
-            vida.comer(it->valorFome);
-            MostrarMensagem("Comeu: " + it->nome);
+    {
+        int r = ConsumirItem(*it);
+        if (r == 1)
             maos.remover(maos.selecionado);
+        if (r != 0)
             return true;
-        }
+    }
     return false;
+}
+
+// Qual item do chao esta sendo mirado (o mais proximo entre maca e kit)
+int AlvoMirado(int &idx)
+{
+    int m = sistemaMacas.mirada(player, g_CameraTheta);
+    int k = sistemaKits.mirada(player, g_CameraTheta);
+    auto d2 = [&](const glm::vec3 &p)
+    {
+        float dx = p.x - player.posX, dz = p.z - player.posZ;
+        return dx * dx + dz * dz;
+    };
+    if (m >= 0 && (k < 0 || d2(sistemaMacas.macas[m].pos) <= d2(sistemaKits.kits[k].pos)))
+    {
+        idx = m;
+        return 1;
+    }
+    if (k >= 0)
+    {
+        idx = k;
+        return 2;
+    }
+    idx = -1;
+    return 0;
 }
 
 void SoltarDaMao()
 {
     Item it = maos.maoDireita;
     maos.maoDireita = Item();
+    if (it.id == ITEM_KIT)
+    {
+        float kx = player.posX + sinf(g_CameraTheta) * 1.5f;
+        float kz = player.posZ + cosf(g_CameraTheta) * 1.5f;
+        sistemaKits.soltar(glm::vec3(kx, ChaoParaSoltar(kx, kz), kz), g_CameraTheta); // pivo do kit fica na base
+        MostrarMensagem("Largou: " + it.nome);
+        return;
+    }
     float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
     float px = player.posX + sinf(g_CameraTheta) * 1.5f;
     float pz = player.posZ + cosf(g_CameraTheta) * 1.5f;
@@ -3640,17 +3793,18 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         }
     }
 
-    // F: pega o item que estou mirando na mão direita
+    // F: pega o item (maca ou kit de socorro) que estou mirando na mão direita
     if (key == GLFW_KEY_F && action == GLFW_PRESS && !menuMochila.aberto && !player.escalando)
     {
-        if (maos.segurandoLivre())
-            MostrarMensagem("Mao direita ocupada (G para soltar)");
-        else
+        int idx;
+        int alvo = AlvoMirado(idx);
+        if (alvo != 0)
         {
-            int idx = sistemaMacas.mirada(player, g_CameraTheta);
-            if (idx >= 0)
+            if (maos.segurandoLivre())
+                MostrarMensagem("Mao direita ocupada (G para soltar)");
+            else
             {
-                maos.pegar(sistemaMacas.pegar(idx));
+                maos.pegar(alvo == 1 ? sistemaMacas.pegar(idx) : sistemaKits.pegar(idx));
                 MostrarMensagem("Pegou: " + maos.maoDireita.nome);
             }
         }

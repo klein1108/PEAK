@@ -52,7 +52,6 @@ struct MenuMochila
   }
   void fechar() { aberto = false; }
 
-
   void mover(float dx, float dy)
   {
     cx += dx;
@@ -93,7 +92,6 @@ struct MenuMochila
   }
 };
 
-
 class HudItens
 {
 public:
@@ -112,7 +110,6 @@ public:
     const float claro[3] = {0.97f, 0.95f, 0.86f};
     const float branco[3] = {1.0f, 1.0f, 1.0f};
     const float amarelo[3] = {1.0f, 0.85f, 0.15f};
-
 
     struct Txt
     {
@@ -174,6 +171,8 @@ public:
       std::string atalhos = maos.segurandoLivre() ? "[1/2] Guardar   [G] Soltar" : "";
       if (atual->ehComida())
         atalhos += atalhos.empty() ? "[Botao dir.] Comer" : "   [Botao dir.] Comer";
+      else if (atual->ehCura())
+        atalhos += atalhos.empty() ? "[Botao dir.] Usar" : "   [Botao dir.] Usar";
       txtPx(atalhos, bx, baseY + tamSel + 66.0f * s, 520.0f * s, 0.8f);
     }
 
@@ -212,7 +211,6 @@ public:
       caixa(0, 0, 430, 430, creme, 215, 5, 0.93f);
       caixa(0, 0, 90, 90, claro, 45, 3, 0.55f);
 
-
       auto tile = [&](int id, float ox, float oy, const std::string &nome, const std::string &sub,
                       const Item *it, int numero)
       {
@@ -226,7 +224,7 @@ public:
           float cor[3] = {c.x, c.y, c.z};
           caixa(ox, oy + w * 0.28f, 18, 18, cor, 9, 2.5f);
         }
-        if (numero > 0) 
+        if (numero > 0)
         {
           caixa(ox - w * 0.5f + 4, oy + w * 0.5f - 4, 28, 28, branco, 14, 2.5f);
           txt(std::to_string(numero), ox - w * 0.5f + 4, oy + w * 0.5f - 4, 24);
@@ -282,6 +280,8 @@ public:
         linha(ox, oy, 1, b);
         if (it.ehComida())
           std::snprintf(b, sizeof(b), "Comida: -%.0f fome", it.valorFome);
+        else if (it.ehCura())
+          std::snprintf(b, sizeof(b), "Cura: -%.0f dano", it.valorCura);
         else
           std::snprintf(b, sizeof(b), "Item comum");
         linha(ox, oy, 2, b);
