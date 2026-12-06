@@ -52,7 +52,7 @@ struct MenuMochila
   }
   void fechar() { aberto = false; }
 
-  // dx, dy em pixels de tela (y de tela cresce para baixo)
+
   void mover(float dx, float dy)
   {
     cx += dx;
@@ -93,12 +93,7 @@ struct MenuMochila
   }
 };
 
-// HUD dos itens: barra de itens (mãos + mochila) no canto inferior direito,
-// a roda da mochila no centro da tela, a dica "[Clique] Pegar ..." e as
-// mensagens curtas. Os itens aparecem escritos (sem imagem).
-//
-// OBS: o texto (textrendering.cpp) é desenhado sem cor própria (escuro), por isso
-// todos os painéis que levam texto usam fundos claros.
+
 class HudItens
 {
 public:
@@ -118,7 +113,7 @@ public:
     const float branco[3] = {1.0f, 1.0f, 1.0f};
     const float amarelo[3] = {1.0f, 0.85f, 0.15f};
 
-    // Todos os textos são acumulados aqui e escritos depois dos retângulos.
+
     struct Txt
     {
       std::string t;
@@ -137,7 +132,7 @@ public:
     const int total = HandItens::N + (temMochila ? 1 : 0);
 
     float x = fbw - margemD;
-    // desenhamos da direita para a esquerda
+
     for (int k = total - 1; k >= 0; --k)
     {
       bool ehMochila = (k == HandItens::N);
@@ -171,7 +166,6 @@ public:
       x -= gap;
     }
 
-    // Nome do item na mão + atalhos (acima da barra)
     const Item *atual = maos.itemNaMao();
     if (atual)
     {
@@ -183,7 +177,6 @@ public:
       txtPx(atalhos, bx, baseY + tamSel + 66.0f * s, 520.0f * s, 0.8f);
     }
 
-    // ---------- dica de interação (mirando num item do chão) ----------
     if (!menu.aberto && !dica.empty())
     {
       float w = 460.0f * s, h = 46.0f * s, cy = fbh * 0.30f;
@@ -191,7 +184,6 @@ public:
       txtPx(dica, fbw * 0.5f, cy, w * 0.92f);
     }
 
-    // ---------- mensagem curta (topo da tela) ----------
     if (!mensagem.empty())
     {
       float w = 520.0f * s, h = 46.0f * s, cy = fbh - 110.0f * s;
@@ -199,7 +191,6 @@ public:
       txtPx(mensagem, fbw * 0.5f, cy, w * 0.92f);
     }
 
-    // ---------- roda da mochila ----------
     const float cxR = fbw * 0.5f, cyR = fbh * 0.5f;
     if (menu.aberto)
     {
@@ -217,12 +208,11 @@ public:
         txtPx(t, cxR + ox * s, cyR + oy * s, maxW * s, base);
       };
 
-      // Disco de fundo + zona central (onde nada é selecionado)
       caixa(0, -4, 452, 452, preto, 226, 0, 0.35f);
       caixa(0, 0, 430, 430, creme, 215, 5, 0.93f);
       caixa(0, 0, 90, 90, claro, 45, 3, 0.55f);
 
-      // Tiles dos slots
+
       auto tile = [&](int id, float ox, float oy, const std::string &nome, const std::string &sub,
                       const Item *it, int numero)
       {
@@ -236,7 +226,7 @@ public:
           float cor[3] = {c.x, c.y, c.z};
           caixa(ox, oy + w * 0.28f, 18, 18, cor, 9, 2.5f);
         }
-        if (numero > 0) // medalhão numerado no canto
+        if (numero > 0) 
         {
           caixa(ox - w * 0.5f + 4, oy + w * 0.5f - 4, 28, 28, branco, 14, 2.5f);
           txt(std::to_string(numero), ox - w * 0.5f + 4, oy + w * 0.5f - 4, 24);
@@ -263,7 +253,6 @@ public:
         tile(MenuMochila::kVestir, px, py, "Vestir", "mochila", nullptr, 0);
       }
 
-      // Título + resumo da mochila
       caixa(0, 300, 400, 80, amarelo, 24, 4);
       txt("MOCHILA", 0, 319, 360, 1.5f);
       char st[96];
@@ -271,7 +260,6 @@ public:
                     mochila.availableSlots, mochila.pesoTotal(), menu.podeVestir ? "  |  no chao" : "");
       txt(st, 0, 283, 380, 0.85f);
 
-      // Cartões laterais (esquerda: o que está na mão; direita: o que está selecionado)
       auto cartao = [&](float ox, float oy, const std::string &titulo)
       {
         const float w = 300.0f, h = 170.0f;
@@ -355,7 +343,6 @@ public:
         linha(cartaoX, 0, 2, "escolher um slot");
       }
 
-      // Rodapé: teclas de atalho distribuídas em 4 blocos iguais
       struct Atalho
       {
         const char *tecla;
@@ -371,20 +358,16 @@ public:
         txt(atalhos[i].acao, gx + 28, gy, 128, 0.9f);
       }
 
-      // cursor virtual (por cima de tudo)
       float r = 7.0f * s;
       hud.retangulo(cxR + menu.cx * s - r, cyR + menu.cy * s - r, 2 * r, 2 * r, branco, r, 2.0f * s, preto, 1.0f);
     }
     hud.finalizarDesenho();
 
-    // ---------- textos (depois dos retângulos) ----------
     for (const Txt &t : textos)
       textoCentrado(window, t.t, t.x, t.y, t.maxW, fbw, fbh, t.base);
   }
 
 private:
-  // Escreve texto centralizado em (cx, cy) px na escala "base"; reduz a escala/corta
-  // para caber em maxW px.
   static void textoCentrado(GLFWwindow *window, std::string txt, float cx, float cy, float maxW,
                             int fbw, int fbh, float base = 1.0f)
   {

@@ -58,19 +58,17 @@
 #define MAO_3P_Y 2.3f
 #define MAO_3P_Z 0.3f
 
-
-#define MACA_3P_X MAO_3P_X   
-#define MACA_3P_Y MAO_3P_Y   
-#define MACA_3P_Z MAO_3P_Z   
-#define MACA_3P_TAMANHO 0.8f 
-#define MACA_3P_ROT_X 0.0f  
+#define MACA_3P_X MAO_3P_X
+#define MACA_3P_Y MAO_3P_Y
+#define MACA_3P_Z MAO_3P_Z
+#define MACA_3P_TAMANHO 0.8f
+#define MACA_3P_ROT_X 0.0f
 #define MACA_3P_ROT_Y 0.0f
 #define MACA_3P_ROT_Z 0.0f
 
-
-#define MACA_1P_X -0.6f  
-#define MACA_1P_Y -0.35f 
-#define MACA_1P_Z 1.3f   
+#define MACA_1P_X -0.6f
+#define MACA_1P_Y -0.35f
+#define MACA_1P_Z 1.3f
 #define MACA_1P_TAMANHO 0.45f
 #define MACA_1P_ROT_X 0.0f
 #define MACA_1P_ROT_Y 0.4f
@@ -87,7 +85,6 @@
 
 #define CLIMB_REACH 0.6f
 #define MOUSE_SENS 0.0015f
-
 
 struct ObjModel
 {
@@ -1062,6 +1059,8 @@ int main(int argc, char *argv[])
         float tempoAtual = (float)glfwGetTime();
         float deltaT = tempoAtual - tempoAnterior;
         tempoAnterior = tempoAtual;
+        // limita o passo: com queda rápida, um frame longo faria o jogador atravessar colisores
+        deltaT = std::min(deltaT, 0.05f);
 
         if (g_MsgTempo > 0.0f)
             g_MsgTempo -= deltaT;
@@ -1071,6 +1070,7 @@ int main(int argc, char *argv[])
             player.processaInput(window, g_CameraTheta, g_CameraPhi, deltaT, vida);
 
         player.atualizarFisica(deltaT);
+        player.atualizarTropeco(deltaT); // rola/desliza com o momentum da queda
 
         vento.atualizar(deltaT);
 
@@ -1078,9 +1078,14 @@ int main(int argc, char *argv[])
 
         TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
 
+        // posição antes das colisões: a diferença depois é o "empurrão" da parede (usado p/ quicar)
+        const float antesX = player.posX, antesZ = player.posZ;
+
         bool naCaixa = ResolvePlayerBoxCollisions(player, 0.9f, 4.9f);
         bool naRocha = ResolvePlayerRockCollisions(player, 0.9f, 4.9f);
         naCaixa = naCaixa || naRocha;
+
+        player.reagirAColisao(player.posX - antesX, player.posZ - antesZ, vida);
 
         UpdatePlayerClimbState(player, 0.9f, 4.9f);
 
@@ -1096,6 +1101,13 @@ int main(int argc, char *argv[])
             player.iniciarQueda(); // cai mantendo o momento quando cair da borda do bloco
         }
 
+        // Detecta aterrissagem: aplica dano pela altura da queda e inicia o tropeço se for forte
+        player.anguloOlhar = g_CameraTheta; // direção "para frente" usada no arremesso de queda alta
+        float danoQueda = player.atualizarQueda(deltaT, vida);
+        if (danoQueda > 0.0f)
+            MostrarMensagem("Queda de " + std::to_string((int)(player.ultimaAlturaQueda + 0.5f)) +
+                            " m: -" + std::to_string((int)(danoQueda + 0.5f)) + " de vida");
+
         // VIDA: o peso reduz a vida máxima (Health::pontosPorKg por kg).
         // PESO: mãos (mão direita + slots 1 e 2) sempre contam; a mochila (peso base + itens) só vestida.
         float pesoCarregado = maos.pesoTotal();
@@ -1103,9 +1115,38 @@ int main(int argc, char *argv[])
             pesoCarregado += mochila.pesoTotal();
         vida.atualizar(deltaT, pesoCarregado);
 
+        // Rotação da cambalhota (fórmula de Rodrigues, eixo horizontal). Identidade se não está girando.
+        // Usada no corpo (3ª pessoa) e na câmera/mãos (1ª pessoa).
+        const float CENTRO_CORPO = 2.4f; // pivô do giro (altura do centro do corpo)
+        glm::mat4 giroR(1.0f);
+        if (player.giro != 0.0f)
+        {
+            float c = cosf(player.giro), s = sinf(player.giro);
+            float ax = player.giroEixoX, az = player.giroEixoZ; // eixo horizontal (ay = 0)
+            // glm é column-major: giroR[coluna][linha]
+            giroR[0][0] = c + (1.0f - c) * ax * ax;
+            giroR[1][0] = -s * az;
+            giroR[2][0] = (1.0f - c) * ax * az;
+            giroR[0][1] = s * az;
+            giroR[1][1] = c;
+            giroR[2][1] = -s * ax;
+            giroR[0][2] = (1.0f - c) * ax * az;
+            giroR[1][2] = s * ax;
+            giroR[2][2] = c + (1.0f - c) * az * az;
+        }
+
         // 3. CÂMERA
+        camera.up_vector = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
         camera.atualizar(player.posX, player.posY, player.posZ, g_CameraTheta, g_CameraPhi);
         ApplyCameraCollision(camera);
+        if (camera.isPrimeiraPessoa && player.giro != 0.0f)
+        {
+            // a câmera gira junto com o corpo: orbita o centro do corpo e inclina a visão
+            glm::vec4 piv(player.posX, player.posY + CENTRO_CORPO, player.posZ, 1.0f);
+            camera.position_c = piv + giroR * (camera.position_c - piv);
+            camera.view_vector = giroR * camera.view_vector;
+            camera.up_vector = giroR * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+        }
         glm::mat4 view = Matrix_Camera_View(camera.position_c, camera.view_vector, camera.up_vector);
 
         // Aqui executamos as operações de renderização
@@ -1121,8 +1162,13 @@ int main(int argc, char *argv[])
         if (player.escalando)
             anguloCorpo = atan2f(-player.paredeNX, -player.paredeNZ) + OFFSET_MODELO;
 
+        // Cambalhota ao tropeçar: rotação em torno de um eixo horizontal (fórmula de Rodrigues),
+        // com pivô no centro do corpo
+        glm::mat4 giroCorpo = Matrix_Translate(0.0f, CENTRO_CORPO, 0.0f) * giroR * Matrix_Translate(0.0f, -CENTRO_CORPO, 0.0f);
+
         glm::mat4 model_personagem =
             Matrix_Translate(player.posX, player.posY, player.posZ) *
+            giroCorpo *
             Matrix_Rotate_Y(anguloCorpo);
 
         // PASSO 1: mapa de sombra (câmera ortográfica no Sol)
@@ -1247,6 +1293,7 @@ int main(int argc, char *argv[])
 
             glm::mat4 base =
                 Matrix_Translate(camera.position_c.x, camera.position_c.y, camera.position_c.z) *
+                giroR * // mãos acompanham a cambalhota da câmera
                 Matrix_Rotate_Y(g_CameraTheta) *
                 Matrix_Rotate_X(-g_CameraPhi);
 
@@ -2012,6 +2059,12 @@ bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
     bool landed = false;
     const float offs[3] = {radius, height * 0.5f, height - radius};
 
+    // normal do chão (usada p/ deslizar em ladeiras durante o tropeço); padrão = plano
+    p.chaoNX = 0.0f;
+    p.chaoNY = 1.0f;
+    p.chaoNZ = 0.0f;
+    float melhorDistChao = std::numeric_limits<float>::max();
+
     for (int iter = 0; iter < 2; ++iter)
         for (const RockObject &r : g_Rocks)
         {
@@ -2035,6 +2088,13 @@ bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
                     {
                         p.posY += pen / n.y;
                         landed = true;
+                        if (k == 0 && dist < melhorDistChao) // esfera dos pés
+                        {
+                            melhorDistChao = dist;
+                            p.chaoNX = n.x;
+                            p.chaoNY = n.y;
+                            p.chaoNZ = n.z;
+                        }
                     }
                     else if (n.y < -0.7f)
                     {
