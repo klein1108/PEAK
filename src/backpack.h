@@ -54,6 +54,7 @@ public:
   float rangeToGrabInGround = 3.0f;
   float rangeToReleaseInGround = 1.5f;
   float escala = 0.28f;
+  float pesoBase = 2.0f;
   float yawEquipada = 1.5708f;
 
   glm::vec3 offsetBack = glm::vec3(0.0f, 2.2f, -0.9f);
@@ -79,6 +80,8 @@ public:
       total += it.pesoKG;
     return total;
   }
+
+  float pesoTotal() const { return pesoBase + pesoItens(); }
 
   AddingResult verificar(const Item &item)
   {

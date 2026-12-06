@@ -268,7 +268,7 @@ public:
       txt("MOCHILA", 0, 319, 360, 1.5f);
       char st[96];
       std::snprintf(st, sizeof(st), "%d/%d itens  |  %.1f kg%s", mochila.contagem(),
-                    mochila.availableSlots, mochila.pesoItens(), menu.podeVestir ? "  |  no chao" : "");
+                    mochila.availableSlots, mochila.pesoTotal(), menu.podeVestir ? "  |  no chao" : "");
       txt(st, 0, 283, 380, 0.85f);
 
       // Cartões laterais (esquerda: o que está na mão; direita: o que está selecionado)

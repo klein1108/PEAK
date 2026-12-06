@@ -23,7 +23,7 @@ enum IdItem
 
 inline Item criarMaca()
 {
-  return Item(ITEM_MACA, "Maca", 0.5f, TipoItem::Comida, 25.0f);
+  return Item(ITEM_MACA, "Maca", 1.5f, TipoItem::Comida, 25.0f); // 1.5 kg (antes 0.5)
 }
 
 struct ItemMundo
@@ -108,7 +108,15 @@ struct SistemaMacas
     return melhor;
   }
 
-  // Tira a maçã do mundo e devolve o Item (usado ao apertar F).
+  void adicionar(const glm::vec3 &p, float anguloY)
+  {
+    ItemMundo m;
+    m.item = criarMaca();
+    m.pos = p;
+    m.anguloY = anguloY;
+    macas.push_back(m);
+  }
+
   Item pegar(int indice)
   {
     Item it = macas[indice].item;
@@ -116,7 +124,6 @@ struct SistemaMacas
     return it;
   }
 
-  // Coloca um item de volta no mundo (usado ao apertar G).
   void soltar(const Item &it, const glm::vec3 &p, float anguloY)
   {
     ItemMundo m;

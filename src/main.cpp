@@ -49,39 +49,32 @@
 #define WALL 11
 #define ROCK 10
 #define APPLE 12
-#define WIND 13 
+#define WIND 13
 #define SKY 14
 #define PALM_TRUNK 16
 #define PALM_LEAF 17
-
-
-
 
 #define MAO_3P_X -1.2f
 #define MAO_3P_Y 2.3f
 #define MAO_3P_Z 0.3f
 
-// ======================================================================
-//  >>> AJUSTE AQUI: POSIÇÃO DA MAÇÃ NA MÃO DIREITA <<<
-// ======================================================================
-// ---- 3ª PESSOA (relativo ao personagem; X negativo = lado direito) ----
-#define MACA_3P_X MAO_3P_X   // esquerda/direita
-#define MACA_3P_Y MAO_3P_Y   // altura
-#define MACA_3P_Z MAO_3P_Z   // frente/trás
-#define MACA_3P_TAMANHO 0.8f // altura da maçã em unidades do mundo
-#define MACA_3P_ROT_X 0.0f   // rotações em radianos
+
+#define MACA_3P_X MAO_3P_X   
+#define MACA_3P_Y MAO_3P_Y   
+#define MACA_3P_Z MAO_3P_Z   
+#define MACA_3P_TAMANHO 0.8f 
+#define MACA_3P_ROT_X 0.0f  
 #define MACA_3P_ROT_Y 0.0f
 #define MACA_3P_ROT_Z 0.0f
 
-// ---- 1ª PESSOA (relativo à câmera; X negativo = direita da tela) ----
-#define MACA_1P_X -0.6f  // esquerda/direita (a mão direita está em -0.6)
-#define MACA_1P_Y -0.35f // altura (a mão está em -0.5)
-#define MACA_1P_Z 1.3f   // distância à frente da câmera (a mão está em 1.0)
+
+#define MACA_1P_X -0.6f  
+#define MACA_1P_Y -0.35f 
+#define MACA_1P_Z 1.3f   
 #define MACA_1P_TAMANHO 0.45f
 #define MACA_1P_ROT_X 0.0f
 #define MACA_1P_ROT_Y 0.4f
 #define MACA_1P_ROT_Z 0.0f
-
 
 #define GROUND_DEFAULT_SX 800.0f
 #define GROUND_DEFAULT_SY 1.0f
@@ -90,13 +83,12 @@
 #define WATER 15
 #define WATER_Y 0.6f
 
-#define COLLIDER_ONLY 99 
+#define COLLIDER_ONLY 99
 
 #define CLIMB_REACH 0.6f
 #define MOUSE_SENS 0.0015f
 
-// Estrutura que representa um modelo geométrico carregado a partir de um
-// arquivo ".obj". Veja https://en.wikipedia.org/wiki/Wavefront_.obj_file .
+
 struct ObjModel
 {
     tinyobj::attrib_t attrib;
@@ -215,6 +207,7 @@ void ScrollCallback(GLFWwindow *window, double xoffset, double yoffset);
 // Itens / mochila
 void MostrarMensagem(const std::string &msg);
 void MenuMochila_Confirmar();
+void SelecionarMochilaPerto();
 void DesenharItemMao(const Item &item, const glm::mat4 &modelo);
 void DesenharItemNaMao(const Item &item, bool primeiraPessoa, const glm::mat4 &ref, float anim);
 bool ComerDaMao();
@@ -277,7 +270,7 @@ struct RockObject
 
 // Vetor independente de rochas na cena
 std::vector<RockObject> g_Rocks = {
-    
+
     {"rock_C", {0.0f, 2.0f, 20.0f}, {20.0f, 60.0f, 20.0f}},
     {"rock_pyramid", {-18.0f, 0.0f, -110.0f}, {1.0f, 1.0f, 1.0f}},
     {"rock_inv_pyramid", {38.0f, 80.0f, 79.0f}, {10.0f, 10.0f, 5.0f}},
@@ -290,7 +283,6 @@ std::vector<RockObject> g_Rocks = {
     {"rock_A", {-40.0f, 60.0f, 108.0f}, {40.0f, 80.0f, 40.0f}},
 
     {"rock_A", {-38.0f, 163.0f, 105.0f}, {30.0f, 50.0f, 30.0f}},
-        
 
     {"rock_hemisphere", {15.0f, 0.0f, 10.0f}, {15.0f, 10.0f, 15.0f}},
     {"rock_hemisphere", {-10.0f, 0.0f, -54.0f}, {12.0f, 8.0f, 13.0f}},
@@ -307,7 +299,6 @@ std::vector<RockObject> g_Rocks = {
     {"rock_inv_pyramid", {-7.0f, 117.0f, 70.0f}, {5.0f, 7.0f, 6.0f}},
     {"rock_inv_pyramid", {61.0f, 117.0f, 60.0f}, {5.0f, 5.0f, 6.0f}},
 
-
     {"rock_pyramid", {3.38f, 0.0f, -71.0f}, {2.0f, 5.0f, 3.0f}},
     {"rock_pyramid", {-20.0f, 0.0f, -90.0f}, {4.0f, 6.0f, 7.0f}},
     {"rock_pyramid", {-78.0f, 0.0f, 9.0f}, {3.0f, 6.0f, 3.0f}},
@@ -317,7 +308,6 @@ std::vector<RockObject> g_Rocks = {
     {"rock_pyramid", {-48.0f, 114.0f, 102.0f}, {1.0f, 2.0f, 1.0f}},
     {"rock_pyramid", {-32.0f, 114.0f, 95.0f}, {1.0f, 2.0f, 1.0f}},
     {"rock_pyramid", {-23.0f, 113.0f, 114.0f}, {1.0f, 2.0f, 1.0f}},
-
 
     {"rock_C", {-1.0f, 2.0f, 63.0f}, {40.0f, 75.0f, 40.0f}},
     {"rock_C", {-15.0f, 47.0f, -1.5f}, {5.0f, 5.0f, 5.0f}},
@@ -341,18 +331,16 @@ std::vector<BoxObject> g_Boxes = {
     {{-48.0f, 0.0f, 2.0f}, {6.0f, 29.0f, 6.0f}},
     {{-31.0f, 20.0f, 43.0f}, {10.0f, 30.0f, 10.0f}},
     {{36.0f, 0.0f, 64.0f}, {13.0f, 67.0f, 13.0f}},
-    
 
 };
 
 struct PalmObject
 {
-    std::string mesh;   // "palm_A" ou "palm_B"
-    glm::vec3 pos;      // base do tronco
+    std::string mesh; // "palm_A" ou "palm_B"
+    glm::vec3 pos;    // base do tronco
     float scale;
     float rotY;
 };
-
 
 // Abaixo definimos variáveis globais utilizadas em várias funções do código.
 
@@ -401,9 +389,6 @@ bool g_UsePerspectiveProjection = true;
 // Variável que controla se o texto informativo será mostrado na tela.
 bool g_ShowInfoText = true;
 
-
-
-
 // Variáveis que definem um programa de GPU (shaders). Veja função LoadShadersFromFiles().
 GLuint g_GpuProgramID = 0;
 GLint g_model_uniform;
@@ -420,6 +405,7 @@ const int SHADOW_RES = 2048;
 GLint g_light_vp_uniform;
 std::vector<PalmObject> g_Palms;
 std::map<std::string, float> g_PalmHeight;
+std::map<std::string, glm::vec3> g_PalmTopLocal; // ponto do tronco perto do topo (espaço do modelo)
 
 // Número de texturas carregadas pela função LoadTextureImage()
 GLuint g_NumLoadedTextures = 0;
@@ -478,10 +464,11 @@ void DrawWindStreaks(const Wind &w, const Player &p)
 {
     if (w.forca < 0.02f)
         return;
-    
+
     glUseProgram(g_GpuProgramID);
 
-    auto frac = [](float x) { return x - std::floor(x); };
+    auto frac = [](float x)
+    { return x - std::floor(x); };
 
     float ang = atan2f(w.dirX, w.dirZ);
     glm::vec3 dir(w.dirX, 0.0f, w.dirZ);
@@ -505,17 +492,16 @@ void DrawWindStreaks(const Wind &w, const Player &p)
 
         float travel = fmodf(t * (25.0f + 20.0f * rz) + i * 7.3f, 80.0f) - 40.0f;
 
-        
-        float u = (travel + 40.0f) / 80.0f;          // 0..1 ao longo do percurso
+        float u = (travel + 40.0f) / 80.0f; // 0..1 ao longo do percurso
         glm::vec3 base = glm::vec3(p.posX, p.posY, p.posZ) + right * ((rx - 0.5f) * 70.0f);
         glm::vec3 P0 = base - dir * 40.0f;
         glm::vec3 P3 = base + dir * 40.0f;
         glm::vec3 P1 = P0 + dir * 25.0f + right * (12.0f * (rz - 0.5f) * 2.0f);
         glm::vec3 P2 = P3 - dir * 25.0f - right * (12.0f * (rz - 0.5f) * 2.0f);
         float v = 1.0f - u;
-        glm::vec3 pos = v*v*v*P0 + 3.0f*v*v*u*P1 + 3.0f*v*u*u*P2 + u*u*u*P3;
+        glm::vec3 pos = v * v * v * P0 + 3.0f * v * v * u * P1 + 3.0f * v * u * u * P2 + u * u * u * P3;
         // tangente da curva, para orientar o risco ao longo dela
-        glm::vec3 tg = 3.0f*v*v*(P1-P0) + 6.0f*v*u*(P2-P1) + 3.0f*u*u*(P3-P2);
+        glm::vec3 tg = 3.0f * v * v * (P1 - P0) + 6.0f * v * u * (P2 - P1) + 3.0f * u * u * (P3 - P2);
         ang = atan2f(tg.x, tg.z);
         pos.y += 0.5f + ry * 18.0f;
 
@@ -536,7 +522,7 @@ void DrawWindStreaks(const Wind &w, const Player &p)
 void CreateShadowMap()
 {
     glGenTextures(1, &g_ShadowTex);
-    glActiveTexture(GL_TEXTURE7);                 // unidades 0..6 já são das texturas
+    glActiveTexture(GL_TEXTURE7); // unidades 0..6 já são das texturas
     glBindTexture(GL_TEXTURE_2D, g_ShadowTex);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SHADOW_RES, SHADOW_RES, 0,
                  GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
@@ -560,6 +546,7 @@ void CreateShadowMap()
 Player player(0.55f, 0.0f, -225.0f);
 
 Backpack mochila;
+std::vector<Backpack> mochilasExtras; // as outras mochilas do mapa (no chão); veja SelecionarMochilaPerto()
 
 Wind vento;
 
@@ -578,6 +565,178 @@ Camera camera;
 
 SistemaMacas sistemaMacas;
 
+// ====================== Superfície superior dos props ======================
+// Usada para pôr maçãs/mochilas SOBRE rochas e caixas (e não no chão base).
+struct SuperficieHit
+{
+    bool ok = false;
+    float y = 0.0f;
+    float inclinacao = 0.0f; // |normal.y|: 1 = totalmente plano
+    int prop = -1;           // 0..R-1 = rochas, R.. = caixas (índice em g_Boxes + R)
+};
+
+// Raio vertical (de cima para baixo) contra um triângulo, em (x, z).
+static bool RaioParaBaixoTri(const Tri &t, float x, float z, float &y, float &ny)
+{
+    glm::vec3 n = glm::cross(t.b - t.a, t.c - t.a);
+    float len = glm::length(n);
+    if (len < 1e-8f)
+        return false;
+    n /= len;
+    if (std::fabs(n.y) < 1e-3f)
+        return false;
+
+    float d = (t.b.z - t.c.z) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.z - t.c.z);
+    if (std::fabs(d) < 1e-9f)
+        return false;
+    float l1 = ((t.b.z - t.c.z) * (x - t.c.x) + (t.c.x - t.b.x) * (z - t.c.z)) / d;
+    float l2 = ((t.c.z - t.a.z) * (x - t.c.x) + (t.a.x - t.c.x) * (z - t.c.z)) / d;
+    float l3 = 1.0f - l1 - l2;
+    if (l1 < 0.0f || l2 < 0.0f || l3 < 0.0f)
+        return false;
+
+    y = l1 * t.a.y + l2 * t.b.y + l3 * t.c.y;
+    ny = std::fabs(n.y);
+    return true;
+}
+
+// Superfície mais alta (rochas + caixas visíveis) em (x, z).
+static SuperficieHit SuperficieMaisAlta(float x, float z)
+{
+    SuperficieHit best;
+    for (size_t i = 0; i < g_Rocks.size(); ++i)
+    {
+        const RockObject &r = g_Rocks[i];
+        if (x < r.bmin.x || x > r.bmax.x || z < r.bmin.z || z > r.bmax.z)
+            continue;
+        for (const Tri &t : r.tris)
+        {
+            float y, ny;
+            if (RaioParaBaixoTri(t, x, z, y, ny) && (!best.ok || y > best.y))
+            {
+                best.ok = true;
+                best.y = y;
+                best.inclinacao = ny;
+                best.prop = (int)i;
+            }
+        }
+    }
+    for (size_t j = 0; j < g_Boxes.size(); ++j)
+    {
+        const BoxObject &b = g_Boxes[j];
+        if (b.type == COLLIDER_ONLY) // troncos de palmeira etc.
+            continue;
+        if (std::fabs(x - b.pos.x) > b.scale.x * 0.5f || std::fabs(z - b.pos.z) > b.scale.z * 0.5f)
+            continue;
+        float top = b.pos.y + b.scale.y;
+        if (!best.ok || top > best.y)
+        {
+            best.ok = true;
+            best.y = top;
+            best.inclinacao = 1.0f;
+            best.prop = (int)(g_Rocks.size() + j);
+        }
+    }
+    return best;
+}
+
+// Procura o ponto mais ALTO do prop (acima de alturaMin) onde CABE uma maçã: o chão ao redor,
+// num raio "raio", precisa ser do mesmo prop e plano. Pontas finas não passam no teste e o
+// prop fica sem maçã. Evita pontos perto de "evitar".
+static bool EscolherPontoNoProp(int prop, std::mt19937 &rng, const std::vector<glm::vec3> &evitar,
+                                float distEvitar, float alturaMin, float raio, glm::vec3 &out)
+{
+    float x0, x1, z0, z1;
+    if (prop < (int)g_Rocks.size())
+    {
+        const RockObject &r = g_Rocks[prop];
+        x0 = r.bmin.x;
+        x1 = r.bmax.x;
+        z0 = r.bmin.z;
+        z1 = r.bmax.z;
+    }
+    else
+    {
+        const BoxObject &b = g_Boxes[prop - g_Rocks.size()];
+        x0 = b.pos.x - b.scale.x * 0.5f;
+        x1 = b.pos.x + b.scale.x * 0.5f;
+        z0 = b.pos.z - b.scale.z * 0.5f;
+        z1 = b.pos.z + b.scale.z * 0.5f;
+    }
+    if (x1 - x0 < 2.0f * raio || z1 - z0 < 2.0f * raio) // nem a caixa envolvente comporta uma maçã
+        return false;
+
+    std::uniform_real_distribution<float> u(0.0f, 1.0f);
+
+    // passo 0: bem plano; passo 1: aceita terreno irregular/inclinado. Nos dois, TODO o círculo da
+    // maçã precisa ter chão (mesma altura, com tolerância que cresce com a distância), então ela
+    // nunca fica pendurada na borda. Em cada passo ficamos com o ponto mais ALTO.
+    for (int passo = 0; passo < 2; ++passo)
+    {
+        const float minNyCentro = (passo == 0) ? 0.85f : 0.65f;
+        const float minNyAnel = (passo == 0) ? 0.75f : 0.5f;
+        const float tolBase = (passo == 0) ? 0.35f : 0.5f;
+        const float tolDist = (passo == 0) ? 0.15f : 0.35f; // tolerância extra por metro de distância
+
+        bool achou = false;
+        glm::vec3 melhor(0.0f);
+
+        for (int k = 0; k < 800; ++k)
+        {
+            float x = x0 + raio + u(rng) * (x1 - x0 - 2.0f * raio);
+            float z = z0 + raio + u(rng) * (z1 - z0 - 2.0f * raio);
+            SuperficieHit h = SuperficieMaisAlta(x, z);
+            if (!h.ok || h.prop != prop || h.y < alturaMin || h.inclinacao < minNyCentro)
+                continue;
+            if (achou && h.y <= melhor.y) // já temos um ponto mais alto
+                continue;
+
+            bool longe = true;
+            for (const glm::vec3 &v : evitar)
+                if (std::hypot(v.x - x, v.z - z) < distEvitar && std::fabs(v.y - h.y) < 3.0f)
+                {
+                    longe = false;
+                    break;
+                }
+            if (!longe)
+                continue;
+
+            // O chão ao redor pode ser de outro prop encostado, desde que contínuo (sem vazio).
+            bool cabe = true;
+            for (int anel = 1; anel <= 2 && cabe; ++anel)
+                for (int i = 0; i < 16 && cabe; ++i)
+                {
+                    float a = 6.2831853f * i / 16.0f;
+                    float rr = raio * 0.5f * anel;
+                    SuperficieHit n = SuperficieMaisAlta(x + rr * std::cos(a), z + rr * std::sin(a));
+                    cabe = n.ok && std::fabs(n.y - h.y) < tolBase + tolDist * rr && n.inclinacao >= minNyAnel;
+                }
+            if (!cabe)
+                continue;
+
+            achou = true;
+            melhor = glm::vec3(x, h.y, z);
+        }
+        if (achou)
+        {
+            out = melhor;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Altura onde um item largado em (x, z) deve ficar: em cima do prop em que o jogador está,
+// em vez de sempre cair no chão base.
+static float ChaoParaSoltar(float x, float z)
+{
+    float yp = player.isNoChao ? player.posY : player.alturaChao;
+    SuperficieHit h = SuperficieMaisAlta(x, z);
+    if (h.ok && h.y <= yp + 0.5f && h.y >= yp - 3.0f)
+        return h.y;
+    return yp;
+}
+
 float tempoAnterior = (float)glfwGetTime();
 
 void DrawShadowCasters(const glm::mat4 &modelPersonagem)
@@ -593,7 +752,8 @@ void DrawShadowCasters(const glm::mat4 &modelPersonagem)
     for (const BoxObject &b : g_Boxes)
     {
 #ifdef COLLIDER_ONLY
-        if (b.type == COLLIDER_ONLY) continue;   // caixas invisíveis não projetam sombra
+        if (b.type == COLLIDER_ONLY)
+            continue; // caixas invisíveis não projetam sombra
 #endif
         glUniform1i(g_object_id_uniform, b.type);
         glm::mat4 m = Matrix_Translate(b.pos.x, b.pos.y, b.pos.z) * Matrix_Scale(b.scale.x, b.scale.y, b.scale.z);
@@ -603,25 +763,29 @@ void DrawShadowCasters(const glm::mat4 &modelPersonagem)
 
     for (const PalmObject &pm : g_Palms)
     {
-        glm::mat4 m = Matrix_Translate(pm.pos.x, pm.pos.y, pm.pos.z) *                          Matrix_Rotate_Y(pm.rotY) *
+        glm::mat4 m = Matrix_Translate(pm.pos.x, pm.pos.y, pm.pos.z) * Matrix_Rotate_Y(pm.rotY) *
                       Matrix_Scale(pm.scale, pm.scale, pm.scale);
-            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
 
-            glUniform1i(g_object_id_uniform, PALM_TRUNK);
-            DrawVirtualObject((pm.mesh + "_trunk").c_str());
+        glUniform1i(g_object_id_uniform, PALM_TRUNK);
+        DrawVirtualObject((pm.mesh + "_trunk").c_str());
 
-            glDisable(GL_CULL_FACE);   // a folha é de dupla face
-            glUniform1i(g_object_id_uniform, PALM_LEAF);
-            DrawVirtualObject((pm.mesh + "_leaves").c_str());
-            glEnable(GL_CULL_FACE);
+        glDisable(GL_CULL_FACE); // a folha é de dupla face
+        glUniform1i(g_object_id_uniform, PALM_LEAF);
+        DrawVirtualObject((pm.mesh + "_leaves").c_str());
+        glEnable(GL_CULL_FACE);
     }
 
     // O personagem projeta sombra mesmo em primeira pessoa
     glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(modelPersonagem));
-    glUniform1i(g_object_id_uniform, CHARACTER_BODY);    DrawVirtualObject("the_peakchar_body");
-    glUniform1i(g_object_id_uniform, CHARACTER_CLOTHES); DrawVirtualObject("the_peakchar_clothes");
-    glUniform1i(g_object_id_uniform, CHARACTER_HEAD);    DrawVirtualObject("the_peakchar_head");
-    glUniform1i(g_object_id_uniform, CHARACTER_HAT);     DrawVirtualObject("the_peakchar_hat");
+    glUniform1i(g_object_id_uniform, CHARACTER_BODY);
+    DrawVirtualObject("the_peakchar_body");
+    glUniform1i(g_object_id_uniform, CHARACTER_CLOTHES);
+    DrawVirtualObject("the_peakchar_clothes");
+    glUniform1i(g_object_id_uniform, CHARACTER_HEAD);
+    DrawVirtualObject("the_peakchar_head");
+    glUniform1i(g_object_id_uniform, CHARACTER_HAT);
+    DrawVirtualObject("the_peakchar_hat");
 }
 
 int main(int argc, char *argv[])
@@ -752,8 +916,8 @@ int main(int argc, char *argv[])
     ComputeNormals(&applemodel);
     BuildTrianglesAndAddToVirtualScene(&applemodel);
 
-    // Posição inicial da mochila no chão (ajuste para ficar perto do spawn)
-    mochila.colocarNoChao(glm::vec3(0.14f, 20.0f, -135.0f));
+    // (As mochilas e as maçãs são posicionadas mais abaixo, depois de BuildRockColliders(),
+    //  porque precisam da geometria das rochas para achar o topo de cada uma.)
 
     // Construímos uma caixa (cubo) e adicionamos a mesma na cena virtual.
     BuildBoxAndAddToVirtualScene("box");
@@ -788,8 +952,7 @@ int main(int argc, char *argv[])
 
     // Posições das instâncias (ajuste para não ficarem dentro de rochas)
     const glm::vec3 palmSpots[] = {
-        {60, 0, -85}, {-60, 0, -110},  
-        {90, 0, 30},  {30, 0, -60}, {-35, 0, -75},{-5,14,-58},{9,6,-104},{69,16,-18}};
+        {60, 0, -85}, {-60, 0, -110}, {90, 0, 30}, {30, 0, -60}, {-35, 0, -75}, {-5, 14, -58}, {9, 6, -104}, {69, 16, -18}};
     for (int i = 0; i < 8; ++i)
         g_Palms.push_back({(i % 2) ? "palm_B" : "palm_A", palmSpots[i],
                            0.9f + 0.1f * (i % 3), i * 1.7f});
@@ -800,36 +963,68 @@ int main(int argc, char *argv[])
                            {1.8f * pm.scale, 0.85f * g_PalmHeight[pm.mesh] * pm.scale, 1.8f * pm.scale},
                            COLLIDER_ONLY});
 
-    // Espalha as maçãs pelo chão (y = 0)
+    // ---- 3 mochilas no mapa, todas sobre props (caixas altas), nunca no chão base ----
     {
-        float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
-        const float margem = 3.0f;
-
-        auto livre = [&](const glm::vec3 &p) -> bool
+        // (x, z) do centro de cada caixa escolhida; o y vem da superfície mais alta ali.
+        const glm::vec2 spotsMochila[3] = {{-0.3f, -140.0f}, {-31.0f, 43.0f}, {36.0f, 64.0f}};
+        mochilasExtras.clear();
+        for (int i = 0; i < 3; ++i)
         {
-            if (std::hypot(p.x - player.posX, p.z - player.posZ) < 8.0f)
-                return false;
-            for (const RockObject &r : g_Rocks)
+            SuperficieHit h = SuperficieMaisAlta(spotsMochila[i].x, spotsMochila[i].y);
+            if (!h.ok)
+                fprintf(stderr, "AVISO: sem superficie na mochila %d (%.1f, %.1f)\n", i, spotsMochila[i].x, spotsMochila[i].y);
+            glm::vec3 p(spotsMochila[i].x, h.ok ? h.y : 20.0f, spotsMochila[i].y);
+            if (i == 0)
+                mochila.colocarNoChao(p);
+            else
             {
-                if (r.bmin.y > 3.0f)
-                    continue;
-                if (p.x > r.bmin.x - margem && p.x < r.bmax.x + margem &&
-                    p.z > r.bmin.z - margem && p.z < r.bmax.z + margem)
-                    return false;
+                Backpack extra;
+                extra.colocarNoChao(p);
+                mochilasExtras.push_back(extra);
             }
-            for (const BoxObject &b : g_Boxes)
-            {
-                if (b.pos.y > 3.0f)
-                    continue;
-                if (std::fabs(p.x - b.pos.x) < b.scale.x / 2 + margem &&
-                    std::fabs(p.z - b.pos.z) < b.scale.z / 2 + margem)
-                    return false;
-            }
-            return true;
-        };
+        }
+    }
 
-        sistemaMacas.espalhar(70, 0.9f * (GROUND_DEFAULT_SX * 0.5f), 0.9f * (GROUND_DEFAULT_SZ * 0.5f), 12.0f, chaoMaca, livre);
-        printf("Macas criadas: %d\n", (int)sistemaMacas.macas.size());
+    // ---- Uma maçã sobre cada prop de terreno (rochas e caixas), em alturas diferentes ----
+    {
+        const float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
+        const float CHANCE_MACA = 0.65f; // chance de cada prop receber maçã (1.0 = todos)
+        const float ALTURA_MIN = 12.0f;  // só props altos ganham maçã (nada perto do chão base)
+        // raio livre exigido ao redor da maçã (meia-largura do modelo + folga); mínimo de 1 m
+        const SceneObject &ap = g_VirtualScene["apple_whole"];
+        // alcance máximo do modelo a partir da origem (a maçã gira, então vale o pior caso)
+        const float alcX = std::max(std::fabs(ap.bbox_min.x), std::fabs(ap.bbox_max.x));
+        const float alcZ = std::max(std::fabs(ap.bbox_min.z), std::fabs(ap.bbox_max.z));
+        const float raioMaca = std::max(1.0f, std::hypot(alcX, alcZ) * sistemaMacas.escala * 1.15f);
+        printf("Raio livre exigido para a maca: %.2f\n", raioMaca);
+
+        std::vector<glm::vec3> evitar = {mochila.pos};
+        for (const Backpack &b : mochilasExtras)
+            evitar.push_back(b.pos);
+
+        std::mt19937 rng(std::random_device{}());
+        std::uniform_real_distribution<float> ang(0.0f, 6.2831853f);
+
+        sistemaMacas.macas.clear();
+        const int totalProps = (int)(g_Rocks.size() + g_Boxes.size());
+        for (int prop = 0; prop < totalProps; ++prop)
+        {
+            if (prop >= (int)g_Rocks.size() && g_Boxes[prop - g_Rocks.size()].type == COLLIDER_ONLY)
+                continue;
+
+            if (std::uniform_real_distribution<float>(0.0f, 1.0f)(rng) > CHANCE_MACA)
+                continue; // este prop fica sem maçã (sorteio)
+
+            glm::vec3 p;
+            if (!EscolherPontoNoProp(prop, rng, evitar, 2.0f, ALTURA_MIN, raioMaca, p))
+            {
+                printf("Prop %d: sem espaco plano >= %.0f m para uma maca, sem maca\n", prop, ALTURA_MIN);
+                continue;
+            }
+            printf("Prop %d: maca em (%.1f, %.1f, %.1f)\n", prop, p.x, p.y, p.z);
+            sistemaMacas.adicionar(glm::vec3(p.x, p.y + chaoMaca, p.z), ang(rng));
+        }
+        printf("Macas criadas: %d (uma por prop)\n", (int)sistemaMacas.macas.size());
     }
 
     // teste temporario
@@ -901,8 +1096,12 @@ int main(int argc, char *argv[])
             player.iniciarQueda(); // cai mantendo o momento quando cair da borda do bloco
         }
 
-        // VIDA: o peso só conta enquanto a mochila está equipada.
-        vida.atualizar(deltaT, mochila.estado == Backpack::Estado::Equipped ? mochila.pesoItens() : 0.0f);
+        // VIDA: o peso reduz a vida máxima (Health::pontosPorKg por kg).
+        // PESO: mãos (mão direita + slots 1 e 2) sempre contam; a mochila (peso base + itens) só vestida.
+        float pesoCarregado = maos.pesoTotal();
+        if (mochila.estado == Backpack::Estado::Equipped)
+            pesoCarregado += mochila.pesoTotal();
+        vida.atualizar(deltaT, pesoCarregado);
 
         // 3. CÂMERA
         camera.atualizar(player.posX, player.posY, player.posZ, g_CameraTheta, g_CameraPhi);
@@ -915,7 +1114,7 @@ int main(int argc, char *argv[])
 
         glUseProgram(g_GpuProgramID);
 
-         const float OFFSET_MODELO = 0.0f;
+        const float OFFSET_MODELO = 0.0f;
 
         float anguloCorpo = g_CameraTheta + OFFSET_MODELO;
 
@@ -926,11 +1125,11 @@ int main(int argc, char *argv[])
             Matrix_Translate(player.posX, player.posY, player.posZ) *
             Matrix_Rotate_Y(anguloCorpo);
 
-        //PASSO 1: mapa de sombra (câmera ortográfica no Sol) 
+        // PASSO 1: mapa de sombra (câmera ortográfica no Sol)
         glm::mat4 lightVP;
         {
-            glm::vec3 sun = glm::normalize(glm::vec3(0.3f, 0.8f, -1.0f));   // IGUAL ao SUN_DIR do shader
-            const float R = 120.0f;                                         // meia-largura da área com sombra
+            glm::vec3 sun = glm::normalize(glm::vec3(0.3f, 0.8f, -1.0f)); // IGUAL ao SUN_DIR do shader
+            const float R = 120.0f;                                       // meia-largura da área com sombra
 
             glm::mat4 lightView = Matrix_Camera_View(glm::vec4(sun * 300.0f, 1.0f),
                                                      glm::vec4(-sun, 0.0f),
@@ -955,7 +1154,7 @@ int main(int argc, char *argv[])
             glViewport(0, 0, SHADOW_RES, SHADOW_RES);
             glClear(GL_DEPTH_BUFFER_BIT);
             glEnable(GL_POLYGON_OFFSET_FILL);
-            glPolygonOffset(2.0f, 4.0f);                // reduz "acne" de sombra
+            glPolygonOffset(2.0f, 4.0f); // reduz "acne" de sombra
             DrawShadowCasters(model_personagem);
             glDisable(GL_POLYGON_OFFSET_FILL);
 
@@ -964,7 +1163,7 @@ int main(int argc, char *argv[])
             glfwGetFramebufferSize(window, &fw, &fh);
             glViewport(0, 0, fw, fh);
 
-            glBindTexture(GL_TEXTURE_2D, g_ShadowTex);  // volta a ligar na unidade 7
+            glBindTexture(GL_TEXTURE_2D, g_ShadowTex); // volta a ligar na unidade 7
             glUniformMatrix4fv(g_light_vp_uniform, 1, GL_FALSE, glm::value_ptr(lightVP));
         }
 
@@ -1024,8 +1223,6 @@ int main(int argc, char *argv[])
         glUniform1i(g_object_id_uniform, PLANE);
         DrawVirtualObject("the_plane");
 
-       
-
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_personagem));
 
         if (!camera.isPrimeiraPessoa)
@@ -1047,7 +1244,6 @@ int main(int argc, char *argv[])
         }
         else
         {
-            
 
             glm::mat4 base =
                 Matrix_Translate(camera.position_c.x, camera.position_c.y, camera.position_c.z) *
@@ -1111,7 +1307,7 @@ int main(int argc, char *argv[])
             glUniform1i(g_object_id_uniform, PALM_TRUNK);
             DrawVirtualObject((pm.mesh + "_trunk").c_str());
 
-            glDisable(GL_CULL_FACE);   // a folha é de dupla face
+            glDisable(GL_CULL_FACE); // a folha é de dupla face
             glUniform1i(g_object_id_uniform, PALM_LEAF);
             DrawVirtualObject((pm.mesh + "_leaves").c_str());
             glEnable(GL_CULL_FACE);
@@ -1148,9 +1344,18 @@ int main(int argc, char *argv[])
             }
         }
 
+        // Mochilas extras do mapa (sempre no chão/props)
+        for (Backpack &b : mochilasExtras)
+        {
+            glUniform1i(g_object_id_uniform, BACKPACK);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(b.modeloNoChao()));
+            for (const char *n : {"bag", "sleepingbag", "Plane.004"})
+                DrawVirtualObjectMaterials(n);
+        }
+
         // Desenhando as maçãs (delegado para food.h)
         sistemaMacas.desenhar(g_model_uniform, g_object_id_uniform, APPLE, "apple_whole", DrawVirtualObject);
-        
+
         // Água rasa cobrindo o chão (transparente: vem depois de tudo que é opaco)
         {
             GLboolean blendAntes = glIsEnabled(GL_BLEND);
@@ -1190,8 +1395,6 @@ int main(int argc, char *argv[])
 
         TextRendering_PrintString(window, coordenadas, -0.95f, 0.75f, 1.0f);
 
-        
-
         if (vento.forca > 0.05f)
             TextRendering_PrintString(window, "VENTO FORTE!", -0.15f, 0.85f, 1.5f);
         else if (!vento.ativo && vento.intervalo - vento.espera < 5.0f)
@@ -1200,8 +1403,6 @@ int main(int argc, char *argv[])
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
-
-
 
     glfwTerminate();
     return 0;
@@ -2686,6 +2887,8 @@ void BuildPalmAndAddToVirtualScene(const char *name, float height, float lean, i
         return N;
     };
 
+    g_PalmTopLocal[name] = center(0.9f); // onde ficam as maçãs (quase no topo)
+
     // ---------- TRONCO ----------
     {
         const int S = 14, SIDES = 10;
@@ -2716,7 +2919,7 @@ void BuildPalmAndAddToVirtualScene(const char *name, float height, float lean, i
                 for (auto &tr : tri)
                 {
                     glm::vec3 fn = glm::cross(P[tr[1]] - P[tr[0]], P[tr[2]] - P[tr[0]]);
-                    if (glm::dot(fn, want) < 0.0f)   // garante a face voltada para fora
+                    if (glm::dot(fn, want) < 0.0f) // garante a face voltada para fora
                         std::swap(tr[1], tr[2]);
                     I.insert(I.end(), {tr[0], tr[1], tr[2]});
                 }
@@ -2750,11 +2953,14 @@ void BuildPalmAndAddToVirtualScene(const char *name, float height, float lean, i
             for (int k = 0; k <= K; ++k)
             {
                 float t = (float)k / K, u = 1.0f - t;
-                glm::vec3 c = u*u*u*P0 + 3.0f*u*u*t*P1 + 3.0f*u*t*t*P2 + t*t*t*P3;
-                float w = 0.14f * L * sinf(PI * powf(t, 0.75f));   // largura da folha
-                P.push_back(c - side * w + glm::vec3(0, -0.35f * w, 0)); UV.push_back({0.0f, t});
-                P.push_back(c);                                           UV.push_back({0.5f, t});
-                P.push_back(c + side * w + glm::vec3(0, -0.35f * w, 0)); UV.push_back({1.0f, t});
+                glm::vec3 c = u * u * u * P0 + 3.0f * u * u * t * P1 + 3.0f * u * t * t * P2 + t * t * t * P3;
+                float w = 0.14f * L * sinf(PI * powf(t, 0.75f)); // largura da folha
+                P.push_back(c - side * w + glm::vec3(0, -0.35f * w, 0));
+                UV.push_back({0.0f, t});
+                P.push_back(c);
+                UV.push_back({0.5f, t});
+                P.push_back(c + side * w + glm::vec3(0, -0.35f * w, 0));
+                UV.push_back({1.0f, t});
             }
             for (int k = 0; k < K; ++k)
                 for (int col = 0; col < 2; ++col)
@@ -3202,11 +3408,44 @@ void SoltarDaMao()
     Item it = maos.maoDireita;
     maos.maoDireita = Item();
     float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
-    glm::vec3 p(player.posX + sinf(g_CameraTheta) * 1.5f,
-                player.alturaChao + chaoMaca,
-                player.posZ + cosf(g_CameraTheta) * 1.5f);
+    float px = player.posX + sinf(g_CameraTheta) * 1.5f;
+    float pz = player.posZ + cosf(g_CameraTheta) * 1.5f;
+    glm::vec3 p(px, ChaoParaSoltar(px, pz) + chaoMaca, pz);
     sistemaMacas.soltar(it, p, g_CameraTheta);
     MostrarMensagem("Largou: " + it.nome);
+}
+
+// Há 3 mochilas no mapa, mas só uma é a "mochila" (a que a roda/HUD usam). Ao apertar E perto
+// de outra mochila do chão, trocamos de lugar: a antiga vai para mochilasExtras (com seus itens).
+void SelecionarMochilaPerto()
+{
+    if (mochila.estado == Backpack::Estado::Equipped)
+        return;
+
+    auto dist2 = [&](const Backpack &b)
+    {
+        float dx = player.posX - b.pos.x, dz = player.posZ - b.pos.z;
+        return dx * dx + dz * dz;
+    };
+
+    int idx = -1;
+    float melhor = 1e18f;
+    for (size_t i = 0; i < mochilasExtras.size(); ++i)
+    {
+        if (!mochilasExtras[i].jogadorPerto(player.posX, player.posY, player.posZ))
+            continue;
+        float d = dist2(mochilasExtras[i]);
+        if (d < melhor)
+        {
+            melhor = d;
+            idx = (int)i;
+        }
+    }
+    if (idx < 0)
+        return;
+    if (mochila.jogadorPerto(player.posX, player.posY, player.posZ) && dist2(mochila) <= melhor)
+        return;
+    std::swap(mochila, mochilasExtras[idx]);
 }
 
 void MenuMochila_Confirmar()
@@ -3333,9 +3572,12 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
     {
         if (menuMochila.aberto)
             menuMochila.fechar();
-        else if (mochila.jogadorPerto(player.posX, player.posY, player.posZ) &&
-                 player.isNoChao && !player.escalando)
-            menuMochila.abrir(true, mochila.availableSlots);
+        else if (player.isNoChao && !player.escalando)
+        {
+            SelecionarMochilaPerto(); // se há outra mochila mais perto, ela vira a "mochila" atual
+            if (mochila.jogadorPerto(player.posX, player.posY, player.posZ))
+                menuMochila.abrir(true, mochila.availableSlots);
+        }
     }
 
     // F: pega o item que estou mirando na mão direita
@@ -3360,7 +3602,11 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         if (maos.segurandoLivre())
             SoltarDaMao();
         else
-            mochila.soltar(player.posX, player.alturaChao, player.posZ, g_CameraTheta);
+        {
+            float fx = player.posX + sinf(g_CameraTheta) * mochila.rangeToReleaseInGround;
+            float fz = player.posZ + cosf(g_CameraTheta) * mochila.rangeToReleaseInGround;
+            mochila.soltar(player.posX, ChaoParaSoltar(fx, fz), player.posZ, g_CameraTheta);
+        }
     }
 
     // 1 / 2: guarda o item da mão no slot (se livre) ou alterna o item do slot
@@ -3405,7 +3651,7 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
     if (key == GLFW_KEY_N && action == GLFW_PRESS)
         vida.comer(10.0f);
     if (key == GLFW_KEY_V && action == GLFW_PRESS)
-    vento.espera = vento.intervalo; // dispara uma rajada agora
+        vento.espera = vento.intervalo; // dispara uma rajada agora
 }
 
 void ErrorCallback(int error, const char *description)
