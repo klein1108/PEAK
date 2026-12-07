@@ -38,6 +38,7 @@ uniform mat4 projection;
 #define PALM_TRUNK 16
 #define PALM_LEAF 17
 #define MEDKIT 18
+#define FOGUEIRA 19
 
 
 uniform int object_id;
@@ -322,7 +323,7 @@ void main()
         Kd0 = texture(TextureImage1, vec2(U,V)).rgb;
     } else if (object_id == HAND) {
          Kd0 = texture(TextureImage2, vec2(0.5, 0.5)).rgb;
-    } else if (object_id == BACKPACK || object_id == MEDKIT) {
+    } else if (object_id == BACKPACK || object_id == MEDKIT || object_id == FOGUEIRA) {
         Kd0 = material_kd;
     } else if (object_id == APPLE) {
         U = texcoords.x;
@@ -348,7 +349,7 @@ void main()
     else if (object_id == PLANE) { ks = 0.03; shin = 8.0;  }
     else if (object_id == BOX)   { ks = 0.08; shin = 12.0; }
     else if (object_id == APPLE) { ks = 0.70; shin = 64.0; }
-    else if (object_id == BACKPACK || object_id == MEDKIT) { ks = 0.15; shin = 24.0; }
+    else if (object_id == BACKPACK || object_id == MEDKIT || object_id == FOGUEIRA) { ks = 0.15; shin = 24.0; }
     else if (object_id == HAND || object_id == CHARACTER_BODY ||
              object_id == CHARACTER_HEAD || object_id == CHARACTER_CLOTHES ||
              object_id == CHARACTER_HAT) { ks = 0.15; shin = 24.0; }
@@ -371,6 +372,11 @@ void main()
 
     float sh = (diff > 0.0) ? ShadowFactor(p, N) : 1.0;
     color.rgb = Kd0 * ambient + sh * (Kd0 * SUN_COLOR * diff + SUN_COLOR * ks * spec);
+
+    // Fogueira: as chamas (materiais flame_* e ember, Kd.r alto) brilham sem depender do sol,
+    // com uma leve oscilacao no tempo. A madeira segue com a iluminacao normal.
+    if (object_id == FOGUEIRA && material_kd.r > 0.85)
+        color.rgb = Kd0 * (1.15 + 0.12 * sin(time * 9.0 + position_world.y * 3.0));
 
     // NOTE: Se você quiser fazer o rendering de objetos transparentes, é
     // necessário:

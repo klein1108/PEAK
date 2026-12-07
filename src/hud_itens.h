@@ -98,12 +98,13 @@ class HudItens
 {
 public:
   // Sprites dos itens (pixel art). Itens sem sprite continuam com a bolinha colorida.
-  HudVida::Sprite spriteMaca, spriteKit;
+  HudVida::Sprite spriteMaca, spriteKit, spriteMochila;
 
   void carregarSprites(HudVida &hud)
   {
     spriteMaca = hud.carregarSprite("../../data/pixel_apple.png");
     spriteKit = hud.carregarSprite("../../data/pixel_medkit.png");
+    spriteMochila = hud.carregarSprite("../../data/pixel_backpack.png");
   }
 
   const HudVida::Sprite *spriteDe(const Item &it) const
@@ -172,6 +173,8 @@ public:
       }
       hud.retangulo(x, y, w, w, sel ? branco : bege, 14.0f * s, 3.0f * s, preto, sel ? 1.0f : 0.78f);
       const HudVida::Sprite *sp = itp ? spriteDe(*itp) : nullptr;
+      if (ehMochila && spriteMochila.ok())
+        sp = &spriteMochila; // slot da mochila vestida
       if (sp)
       {
         // sprite no alto do slot, nome embaixo
@@ -248,6 +251,8 @@ public:
         caixa(ox, oy - 3, w + 12, w + 12, preto, 20, 0, 0.45f);
         caixa(ox, oy, w, w, sel ? amarelo : bege, 16, 3.5f);
         const HudVida::Sprite *sp = (it && !it->vazio()) ? spriteDe(*it) : nullptr;
+        if (id == MenuMochila::kVestir && spriteMochila.ok())
+          sp = &spriteMochila; // tile "Vestir" da roda (mochila no chao)
         if (sp)
         {
           hud.sprite(*sp, cxR + (ox - w * 0.36f) * s, cyR + (oy - w * 0.20f) * s, w * 0.72f * s, w * 0.58f * s);
@@ -297,100 +302,16 @@ public:
                     mochila.availableSlots, mochila.pesoTotal(), menu.podeVestir ? "  |  no chao" : "");
       txt(st, 0, 283, 380, 0.85f);
 
-      auto cartao = [&](float ox, float oy, const std::string &titulo)
-      {
-        const float w = 300.0f, h = 170.0f;
-        caixa(ox, oy - 4, w + 10, h + 10, preto, 20, 0, 0.4f);
-        caixa(ox, oy, w, h, claro, 16, 3.5f, 0.96f);
-        caixa(ox, oy + h * 0.5f - 17, w, 34, amarelo, 14, 3.0f);
-        txt(titulo, ox, oy + h * 0.5f - 17, w * 0.9f, 0.95f);
-      };
-      // 4 linhas de texto dentro do cartão
-      auto linha = [&](float ox, float oy, int n, const std::string &t, float base = 1.0f)
-      {
-        static const float dy[4] = {22.0f, -8.0f, -34.0f, -60.0f};
-        txt(t, ox, oy + dy[n], 270, base);
-      };
-      auto infoItem = [&](float ox, float oy, const Item &it)
-      {
-        char b[48];
-        linha(ox, oy, 0, it.nome, 1.2f);
-        std::snprintf(b, sizeof(b), "Peso: %.1f kg", it.pesoKG);
-        linha(ox, oy, 1, b);
-        if (it.ehComida())
-          std::snprintf(b, sizeof(b), "Comida: -%.0f fome", it.valorFome);
-        else if (it.ehCura())
-          std::snprintf(b, sizeof(b), "Cura: -%.0f dano", it.valorCura);
-        else
-          std::snprintf(b, sizeof(b), "Item comum");
-        linha(ox, oy, 2, b);
-      };
-
-      const float cartaoX = 375.0f;
-      const Item *naMao = maos.itemNaMao();
-
-      // Cartão da esquerda: mão
-      cartao(-cartaoX, 0, "NA MAO");
-      if (naMao)
-      {
-        infoItem(-cartaoX, 0, *naMao);
-        linha(-cartaoX, 0, 3, "Mao " + std::to_string(maos.selecionado + 1), 0.85f);
-      }
-      else
-      {
-        linha(-cartaoX, 0, 0, "(mao vazia)", 1.2f);
-        linha(-cartaoX, 0, 1, "Aperte 1 ou 2 para");
-        linha(-cartaoX, 0, 2, "segurar um item");
-      }
-
-      // Cartão da direita: seleção
-      cartao(cartaoX, 0, "SELECIONADO");
-      int sel = menu.selecionado;
-      if (sel == MenuMochila::kVestir)
-      {
-        linha(cartaoX, 0, 0, "Vestir mochila", 1.2f);
-        linha(cartaoX, 0, 1, "Coloca nas costas");
-        linha(cartaoX, 0, 3, "Clique para vestir", 0.85f);
-      }
-      else if (sel >= 0 && sel < menu.numSlots)
-      {
-        const Item &it = mochila.itens[sel];
-        if (it.vazio())
-        {
-          linha(cartaoX, 0, 0, "Slot vazio", 1.2f);
-          if (naMao)
-          {
-            linha(cartaoX, 0, 1, "Clique para guardar");
-            linha(cartaoX, 0, 2, naMao->nome);
-          }
-          else
-          {
-            linha(cartaoX, 0, 1, "Segure um item");
-            linha(cartaoX, 0, 2, "(tecla 1 ou 2)");
-          }
-        }
-        else
-        {
-          infoItem(cartaoX, 0, it);
-          linha(cartaoX, 0, 3, naMao && !maos.slotLivre() ? "Clique para trocar" : "Clique para pegar", 0.85f);
-        }
-      }
-      else
-      {
-        linha(cartaoX, 0, 0, "Nada selecionado", 1.2f);
-        linha(cartaoX, 0, 1, "Mova o mouse para");
-        linha(cartaoX, 0, 2, "escolher um slot");
-      }
-
+      // Faixa de atalhos (so estes dois): escolher slot com o mouse e sair da mochila com F
       struct Atalho
       {
         const char *tecla;
         const char *acao;
       };
-      const Atalho atalhos[4] = {{"Mouse", "Escolher"}, {"Clique", "Guardar/Pegar"}, {"1 / 2", "Trocar mao"}, {"E", "Fechar"}};
-      for (int i = 0; i < 4; ++i)
+      const Atalho atalhos[2] = {{"Mouse", "Escolher"}, {"F", "Sair"}};
+      for (int i = 0; i < 2; ++i)
       {
-        float gx = -345.0f + 230.0f * i, gy = -270.0f;
+        float gx = -115.0f + 230.0f * i, gy = -270.0f;
         caixa(gx, gy, 214, 48, claro, 14, 3, 0.95f);
         caixa(gx - 72, gy, 62, 32, amarelo, 10, 2.5f);
         txt(atalhos[i].tecla, gx - 72, gy, 54, 0.9f);

@@ -181,46 +181,39 @@ public:
   // faz o vento no jogo ---- (windX, windZ) = direção * força, com módulo de 0 a 1
   void aplicarVento(float windX, float windZ, float deltaT)
   {
+    // ---- intensidade do vento (valores em m/s no pico da rajada, força = 1) ----
+    const float VENTO_CHAO = 3.5f;       // empurrão andando/parado no chão (corrida = 12 m/s)
+    const float VENTO_TROPECO = 10.0f;   // aceleração de quem está rolando
+    const float VENTO_AR = 12.0f;        // aceleração da deriva no ar
+
     ventoSoloX = 0.0f;
     ventoSoloZ = 0.0f;
     if (windX * windX + windZ * windZ < 1e-6f)
       return;
 
+    // Segurando na parede: o vento não empurra nem faz escorregar, o personagem fica parado
     if (escalando)
-    {
-      // tangente da parede (mesma convenção usada em processaInput)
-      float dirX = paredeNZ, dirZ = -paredeNX;
-      float lateral = windX * dirX + windZ * dirZ;       // empurrão para os lados
-      float longe = windX * paredeNX + windZ * paredeNZ; // > 0: sopra para longe da parede
+      return;
 
-      posX += dirX * lateral * 3.0f * deltaT;
-      posZ += dirZ * lateral * 3.0f * deltaT;
-      if (longe > 0.0f)
-      {
-        posY -= longe * 2.5f * deltaT; // perde a pegada e escorrega
-        if (posY < alturaChao)
-          posY = alturaChao;
-      }
-    }
-    else if (isNoChao)
+    if (isNoChao)
     {
       if (tropecando)
       {
-        tropecoX += windX * 10.0f * deltaT; // o vento também empurra quem está rolando
-        tropecoZ += windZ * 10.0f * deltaT;
+        tropecoX += windX * VENTO_TROPECO * deltaT; // o vento também empurra quem está rolando
+        tropecoZ += windZ * VENTO_TROPECO * deltaT;
       }
       else
       {
-        posX += windX * 3.5f * deltaT;
-        posZ += windZ * 3.5f * deltaT;
-        ventoSoloX = windX * 3.5f; // se sair da borda, leva essa velocidade para o ar
-        ventoSoloZ = windZ * 3.5f;
+        posX += windX * VENTO_CHAO * deltaT;
+        posZ += windZ * VENTO_CHAO * deltaT;
+        ventoSoloX = windX * VENTO_CHAO; // se sair da borda, leva essa velocidade para o ar
+        ventoSoloZ = windZ * VENTO_CHAO;
       }
     }
     else
     {
-      impulsoX += windX * 12.0f * deltaT; // no ar: acelera a deriva
-      impulsoZ += windZ * 12.0f * deltaT;
+      impulsoX += windX * VENTO_AR * deltaT; // no ar: acelera a deriva
+      impulsoZ += windZ * VENTO_AR * deltaT;
       if (windX * windX + windZ * windZ > 0.04f)
         tempoVentoNoAr += deltaT; // foi "arremessado" pelo vento
     }

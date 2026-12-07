@@ -16,7 +16,7 @@
 #include "hud_vida.h"
 
 // ---- ajustes ----
-#define TITULO_JOGO "ESCALADA"
+#define TITULO_JOGO "PEAK"
 #define SUBTITULO_JOGO "Sobreviva a montanha"
 #define TEMPO_QUEDA_MORTE 0.9f // segundos que o corpo leva para tombar
 #define TEMPO_MENU_MORTE 2.2f  // segundos ate o menu da morte aparecer
@@ -188,21 +188,30 @@ class GameUI
 public:
     MenuUI inicial, pausa, morte;
     HudVida::Sprite fundoMenu; // imagem de fundo do menu inicial
+    HudVida::Sprite logoMenu;  // logo do jogo (Peak_game_logo_black.svg rasterizado em data/logo_peak.png)
+
+    // Filtragem suave (o padrao do sprite e pixel art); so afeta a textura informada
+    static void suavizarTextura(GLuint id)
+    {
+        GLint ativa = GL_TEXTURE0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &ativa);
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, id);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glActiveTexture((GLenum)ativa);
+    }
 
     // Chamar uma vez depois de hudVida.init() (precisa do contexto OpenGL).
     void carregarFundo(HudVida &hud)
     {
         fundoMenu = hud.carregarSprite("../../data/menuinicial.png");
         if (fundoMenu.ok())
-        {
-            // ampliacao suave (o padrao do sprite e pixel art); so afeta esta textura
-            GLint ativa = GL_TEXTURE0;
-            glGetIntegerv(GL_ACTIVE_TEXTURE, &ativa);
-            glActiveTexture(GL_TEXTURE8);
-            glBindTexture(GL_TEXTURE_2D, fundoMenu.id);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glActiveTexture((GLenum)ativa);
-        }
+            suavizarTextura(fundoMenu.id);
+
+        logoMenu = hud.carregarSprite("../../data/logo_peak.png");
+        if (logoMenu.ok())
+            suavizarTextura(logoMenu.id);
     }
 
     GameUI()
@@ -286,9 +295,21 @@ public:
             }
             else
                 fundo(preto, 1.0f);
-            caixa(0, 250, 780, 220, creme, 30, 6, 0.96f);
-            txt(TITULO_JOGO, 0, 280, 700, 5.0f);
-            txt(SUBTITULO_JOGO, 0, 205, 640, 1.4f);
+            if (logoMenu.ok())
+            {
+                // logo colada direto sobre a imagem do menu (sem caixa, sem texto), mantendo a proporcao
+                float lh = 200.0f; // altura em unidades de 1080p
+                float lw = lh * logoMenu.w / (float)logoMenu.h;
+                hud.sprite(logoMenu, fbw * 0.5f - lw * 0.5f * s, fbh * 0.5f + (280.0f - lh * 0.5f) * s,
+                           lw * s, lh * s);
+            }
+            else
+            {
+                // sem a imagem da logo, usa o titulo em texto
+                caixa(0, 250, 780, 220, creme, 30, 6, 0.96f);
+                txt(TITULO_JOGO, 0, 280, 700, 5.0f);
+                txt(SUBTITULO_JOGO, 0, 205, 640, 1.4f);
+            }
             txt("W/S ou mouse: escolher   |   Enter ou clique: confirmar", 0, -470, 1300, 1.0f);
             menu = &inicial;
         }

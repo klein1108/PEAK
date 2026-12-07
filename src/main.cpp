@@ -60,6 +60,15 @@
 // Modelo do kit (renomeie o arquivo e o .mtl sem espaços e ajuste o "mtllib" dentro do .obj)
 #define KIT_MODELO "../../data/first_aid_kit.obj"
 
+#define FOGUEIRA 19 // fogueira: cor vem do material; as chamas brilham (veja shader_fragment.glsl)
+
+// Fogueira (modelo + .mtl em data/). Fica no ponto mais alto da montanha em (X, Z).
+#define FOGUEIRA_MODELO "../../data/fogueira_cartoon.obj"
+#define FOGUEIRA_X 0.0f
+#define FOGUEIRA_Z 201.0f
+#define FOGUEIRA_Y_RESERVA 202.0f // usado so se nao houver superficie em (X, Z)
+#define FOGUEIRA_ESCALA 1.2f
+
 #define MAO_3P_X -1.2f
 #define MAO_3P_Y 2.3f
 #define MAO_3P_Z 0.3f
@@ -875,9 +884,30 @@ static bool SortearDoCache(const std::vector<glm::vec3> &cand, std::mt19937 &rng
     return false;
 }
 
+// Fogueira: shapes do modelo e posicao (base apoiada no topo da montanha)
+std::vector<std::string> g_FogueiraFormas;
+glm::vec3 g_FogueiraPos(FOGUEIRA_X, FOGUEIRA_Y_RESERVA, FOGUEIRA_Z);
+float g_FogueiraBaseY = 0.0f; // bbox_min.y do modelo (para apoiar a base no chao)
+
+// Acha o ponto mais alto da montanha em (FOGUEIRA_X, FOGUEIRA_Z) e coloca a fogueira ali.
+static void PosicionarFogueira()
+{
+    if (g_FogueiraFormas.empty())
+        return;
+    SuperficieHit h = SuperficieMaisAlta(FOGUEIRA_X, FOGUEIRA_Z);
+    float y = h.ok ? h.y : FOGUEIRA_Y_RESERVA;
+    if (!h.ok)
+        fprintf(stderr, "AVISO: sem superficie na fogueira (%.1f, %.1f); usando y=%.1f\n",
+                FOGUEIRA_X, FOGUEIRA_Z, FOGUEIRA_Y_RESERVA);
+    else
+        fprintf(stderr, "Fogueira em (%.1f, %.1f, %.1f)\n", FOGUEIRA_X, y, FOGUEIRA_Z);
+    g_FogueiraPos = glm::vec3(FOGUEIRA_X, y, FOGUEIRA_Z);
+}
+
 // Coloca (ou recoloca) mochilas, macas e kits no mapa. Chamada no inicio e a cada "Novo jogo".
 static void PopularItensDoMundo()
 {
+    PosicionarFogueira();
     mochila = Backpack();
     mochilasExtras.clear();
 
@@ -1244,6 +1274,30 @@ int main(int argc, char *argv[])
         sistemaKits.formas.clear();
     }
 
+    // Fogueira. Cada shape e desenhado com a cor Kd do seu material (como o kit).
+    // Se o arquivo nao carregar, o jogo segue sem a fogueira.
+    try
+    {
+        ObjModel fogmodel(FOGUEIRA_MODELO);
+        for (tinyobj::shape_t &sh : fogmodel.shapes)
+            sh.name = "fogueira_" + sh.name;
+        ComputeNormals(&fogmodel);
+        BuildTrianglesAndAddToVirtualScene(&fogmodel);
+
+        float minY = 1e9f;
+        for (const tinyobj::shape_t &sh : fogmodel.shapes)
+        {
+            minY = std::min(minY, g_VirtualScene[sh.name].bbox_min.y);
+            g_FogueiraFormas.push_back(sh.name);
+        }
+        g_FogueiraBaseY = minY;
+    }
+    catch (const std::exception &e)
+    {
+        fprintf(stderr, "AVISO: fogueira nao carregada (%s). Confira FOGUEIRA_MODELO.\n", e.what());
+        g_FogueiraFormas.clear();
+    }
+
     // (As mochilas e as maçãs são posicionadas mais abaixo, depois de BuildRockColliders(),
     //  porque precisam da geometria das rochas para achar o topo de cada uma.)
 
@@ -1377,11 +1431,8 @@ int main(int argc, char *argv[])
             }
 
             // Detecta aterrissagem: aplica dano pela altura da queda e inicia o tropeço se for forte
-            player.anguloOlhar = g_CameraTheta; // direção "para frente" usada no arremesso de queda alta
-            float danoQueda = player.atualizarQueda(deltaT, vida);
-            if (danoQueda > 0.0f)
-                MostrarMensagem("Queda de " + std::to_string((int)(player.ultimaAlturaQueda + 0.5f)) +
-                                " m: -" + std::to_string((int)(danoQueda + 0.5f)) + " de vida");
+            player.anguloOlhar = g_CameraTheta;  // direção "para frente" usada no arremesso de queda alta
+            player.atualizarQueda(deltaT, vida); // o dano de queda ja e aplicado dentro (sem mensagem na tela)
 
             // VIDA: o peso reduz a vida máxima (Health::pontosPorKg por kg).
             // PESO: mãos (mão direita + slots 1 e 2) sempre contam; a mochila (peso base + itens) só vestida.
@@ -1748,6 +1799,20 @@ int main(int argc, char *argv[])
         // Kits de primeiros socorros (cada shape com a cor Kd do seu material)
         sistemaKits.desenhar(g_model_uniform, g_object_id_uniform, MEDKIT, DrawVirtualObjectMaterials);
 
+        // Fogueira no topo da montanha (cor vem do material; chamas brilham no shader)
+        if (!g_FogueiraFormas.empty())
+        {
+            glm::mat4 mFog = Matrix_Translate(g_FogueiraPos.x,
+                                              g_FogueiraPos.y - g_FogueiraBaseY * FOGUEIRA_ESCALA,
+                                              g_FogueiraPos.z) *
+                             Matrix_Scale(FOGUEIRA_ESCALA, FOGUEIRA_ESCALA, FOGUEIRA_ESCALA);
+            glUniform1i(g_object_id_uniform, FOGUEIRA);
+            glUniform1f(g_time_uniform, tempoAtual);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(mFog));
+            for (const std::string &nome : g_FogueiraFormas)
+                DrawVirtualObjectMaterials(nome.c_str());
+        }
+
         // Água rasa cobrindo o chão (transparente: vem depois de tudo que é opaco)
         {
             GLboolean blendAntes = glIsEnabled(GL_BLEND);
@@ -1784,6 +1849,16 @@ int main(int argc, char *argv[])
                 else if (alvoDica == 2)
                     dica = "[F] Pegar Kit de Socorro";
             }
+            // Mochila no chao ao alcance: mesma dica das macas (F abre a roda da mochila)
+            if (dica.empty() && !menuMochila.aberto && player.isNoChao && !player.escalando &&
+                mochila.estado != Backpack::Estado::Equipped)
+            {
+                bool perto = mochila.jogadorPerto(player.posX, player.posY, player.posZ);
+                for (Backpack &b : mochilasExtras) // sem const: nao sei se jogadorPerto() e const
+                    perto = perto || b.jogadorPerto(player.posX, player.posY, player.posZ);
+                if (perto)
+                    dica = "[F] Pegar Mochila";
+            }
             hudItens.desenhar(window, hudVida, maos, mochila, menuMochila, dica,
                               g_MsgTempo > 0.0f ? g_MsgHud : std::string());
 
@@ -1794,11 +1869,6 @@ int main(int argc, char *argv[])
                 " | Z: " + std::to_string(player.posZ);
 
             TextRendering_PrintString(window, coordenadas, -0.95f, 0.75f, 1.0f);
-
-            if (vento.forca > 0.05f)
-                TextRendering_PrintString(window, "VENTO FORTE!", -0.15f, 0.85f, 1.5f);
-            else if (!vento.ativo && vento.intervalo - vento.espera < 5.0f)
-                TextRendering_PrintString(window, "Vento se aproximando...", -0.25f, 0.85f, 1.0f);
         }
 
         // Menu inicial / pausa / tela de morte (por cima de tudo)
@@ -3855,7 +3925,6 @@ static int ConsumirItem(const Item &it)
     if (it.ehComida())
     {
         vida.comer(it.valorFome);
-        MostrarMensagem("Comeu: " + it.nome);
         return 1;
     }
     if (it.ehCura())
@@ -3866,7 +3935,7 @@ static int ConsumirItem(const Item &it)
             return 2;
         }
         float curou = sistemaKits.aplicarCura(vida, it.valorCura);
-        MostrarMensagem("Kit usado: curou " + std::to_string((int)(curou + 0.5f)) + " de dano");
+        (void)curou;
         return 1;
     }
     return 0;
@@ -3928,7 +3997,6 @@ void SoltarDaMao()
         float kx = player.posX + sinf(g_CameraTheta) * 1.5f;
         float kz = player.posZ + cosf(g_CameraTheta) * 1.5f;
         sistemaKits.soltar(glm::vec3(kx, ChaoParaSoltar(kx, kz), kz), g_CameraTheta); // pivo do kit fica na base
-        MostrarMensagem("Largou: " + it.nome);
         return;
     }
     float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
@@ -3936,7 +4004,6 @@ void SoltarDaMao()
     float pz = player.posZ + cosf(g_CameraTheta) * 1.5f;
     glm::vec3 p(px, ChaoParaSoltar(px, pz) + chaoMaca, pz);
     sistemaMacas.soltar(it, p, g_CameraTheta);
-    MostrarMensagem("Largou: " + it.nome);
 }
 
 // Há 3 mochilas no mapa, mas só uma é a "mochila" (a que a roda/HUD usam). Ao apertar E perto
@@ -3983,7 +4050,6 @@ void MenuMochila_Confirmar()
         if (menuMochila.podeVestir && mochila.equipar())
         {
             menuMochila.fechar();
-            MostrarMensagem("Mochila equipada");
         }
         return;
     }
@@ -3998,7 +4064,6 @@ void MenuMochila_Confirmar()
             Item it = maos.maoDireita;
             maos.maoDireita = Item();
             mochila.colocarNoSlot(sel, it);
-            MostrarMensagem("Guardou: " + it.nome);
             return;
         }
         if (maos.selecionado < 0 || maos.slots[maos.selecionado].vazio())
@@ -4009,7 +4074,6 @@ void MenuMochila_Confirmar()
         Item it;
         maos.remover(maos.selecionado, &it);
         mochila.colocarNoSlot(sel, it);
-        MostrarMensagem("Guardou: " + it.nome);
     }
     else
     {
@@ -4023,7 +4087,6 @@ void MenuMochila_Confirmar()
         mochila.removerItem(sel, &it);
         maos.slots[destino] = it;
         maos.selecionado = destino;
-        MostrarMensagem("Pegou: " + it.nome);
     }
 }
 
@@ -4103,31 +4166,30 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
         camera.isPrimeiraPessoa = !camera.isPrimeiraPessoa;
     }
 
-    if (key == GLFW_KEY_E && action == GLFW_PRESS)
+    // F: com a roda aberta, fecha; senao pega o item (maca ou kit) mirado na mao direita;
+    // se nao ha item mirado e a mochila esta ao alcance, abre a roda da mochila
+    if (key == GLFW_KEY_F && action == GLFW_PRESS)
     {
         if (menuMochila.aberto)
             menuMochila.fechar();
-        else if (player.isNoChao && !player.escalando)
+        else if (!player.escalando)
         {
-            SelecionarMochilaPerto(); // se há outra mochila mais perto, ela vira a "mochila" atual
-            if (mochila.jogadorPerto(player.posX, player.posY, player.posZ))
-                menuMochila.abrir(true, mochila.availableSlots);
-        }
-    }
-
-    // F: pega o item (maca ou kit de socorro) que estou mirando na mão direita
-    if (key == GLFW_KEY_F && action == GLFW_PRESS && !menuMochila.aberto && !player.escalando)
-    {
-        int idx;
-        int alvo = AlvoMirado(idx);
-        if (alvo != 0)
-        {
-            if (maos.segurandoLivre())
-                MostrarMensagem("Mao direita ocupada (G para soltar)");
-            else
+            int idx;
+            int alvo = AlvoMirado(idx);
+            if (alvo != 0)
             {
-                maos.pegar(alvo == 1 ? sistemaMacas.pegar(idx) : sistemaKits.pegar(idx));
-                MostrarMensagem("Pegou: " + maos.maoDireita.nome);
+                if (maos.segurandoLivre())
+                    MostrarMensagem("Mao direita ocupada (G para soltar)");
+                else
+                {
+                    maos.pegar(alvo == 1 ? sistemaMacas.pegar(idx) : sistemaKits.pegar(idx));
+                }
+            }
+            else if (player.isNoChao)
+            {
+                SelecionarMochilaPerto(); // se há outra mochila mais perto, ela vira a "mochila" atual
+                if (mochila.jogadorPerto(player.posX, player.posY, player.posZ))
+                    menuMochila.abrir(true, mochila.availableSlots);
             }
         }
     }
@@ -4152,9 +4214,7 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
             if (maos.segurandoLivre())
             {
                 int r = maos.guardarNoSlot(i);
-                if (r == 0)
-                    MostrarMensagem("Guardou no slot " + std::to_string(i + 1));
-                else if (r == 2)
+                if (r == 2)
                     MostrarMensagem("Slot " + std::to_string(i + 1) + " ocupado");
             }
             else
