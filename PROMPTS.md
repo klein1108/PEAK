@@ -1885,3 +1885,1225 @@ Ativação: apertar F chama IniciarVitoria(). O mundo congela, a roda da mochila
 Câmera: ela desliza em cerca de 1,6 s até a frente do personagem, a 8 de distância, olhando para ele. Se uma rocha estiver no caminho, ela se aproxima.
 Ações dos botões: reaproveitam o ExecutarAcaoUI, então Reiniciar, Tela inicial e Sair funcionam por mouse, teclado e Enter.
 Reinício: o tempo de vitória é zerado ao reiniciar o jogo.
+
+# PROMPT 15
+
+eu quero que a rocha tenha quase um formato de um paralelepidepdo , porem com as suas arestas e vertices arredondadas e com um pouco de ruído
+
+# RESPOSTA 
+
+void BuildRockAndAddToVirtualScene(const char *name, glm::vec3 half, float r,
+                                   float amp, float freq, float seed, int N)
+{
+    std::vector<int> ids((N + 1) * (N + 1) * (N + 1), -1);
+    std::vector<glm::vec3> P;
+    std::vector<GLuint> indices;
+    glm::vec3 inner = half - glm::vec3(r);
+
+    auto noise = [&](glm::vec3 q)
+    {
+        q = q * freq + glm::vec3(seed, seed * 1.7f, seed * 2.3f);
+        return 0.5f * std::sin(q.x + std::sin(q.z * 1.3f)) * std::sin(q.y * 1.1f + std::sin(q.x * 0.9f))
+             + 0.3f * std::sin(q.z * 2.3f + q.x * 1.7f) * std::sin(q.y * 2.9f - q.z * 1.9f)
+             + 0.2f * std::sin(q.x * 4.7f + q.y * 3.1f) * std::sin(q.z * 5.3f);
+    };
+
+    auto getVertex = [&](const int c[3]) -> GLuint
+    {
+        int key = (c[0] * (N + 1) + c[1]) * (N + 1) + c[2];
+        if (ids[key] >= 0)
+            return (GLuint)ids[key];
+
+        glm::vec3 Q = glm::vec3((float)c[0], (float)c[1], (float)c[2]) / (float)N * 2.0f - glm::vec3(1.0f);
+        Q *= half;
+        glm::vec3 p = glm::clamp(Q, -inner, inner); // ponto mais próximo do "núcleo" da caixa
+        glm::vec3 n = glm::normalize(Q - p);        // direção radial do arredondamento
+        glm::vec3 pos = p + n * r;
+        pos += n * amp * noise(pos);
+
+        P.push_back(pos);
+        ids[key] = (int)P.size() - 1;
+        return (GLuint)ids[key];
+    };
+
+    // 6 faces do cubo subdividido (eixo a, lado 0 ou N)
+    for (int a = 0; a < 3; ++a)
+        for (int s = 0; s <= N; s += N)
+            for (int i = 0; i < N; ++i)
+                for (int j = 0; j < N; ++j)
+                {
+                    GLuint v[4];
+                    int du[4] = {0, 1, 1, 0}, dv[4] = {0, 0, 1, 1};
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        int c[3];
+                        c[a] = s;
+                        c[(a + 1) % 3] = i + du[k];
+                        c[(a + 2) % 3] = j + dv[k];
+                        v[k] = getVertex(c);
+                    }
+                    if (s == N) indices.insert(indices.end(), {v[0], v[1], v[2],  v[0], v[2], v[3]});
+                    else        indices.insert(indices.end(), {v[0], v[2], v[1],  v[0], v[3], v[2]});
+                }
+
+    // Normais suaves: soma das normais das faces em cada vértice
+    std::vector<glm::vec3> Nr(P.size(), glm::vec3(0.0f));
+    for (size_t t = 0; t < indices.size(); t += 3)
+    {
+        glm::vec3 fn = glm::cross(P[indices[t + 1]] - P[indices[t]], P[indices[t + 2]] - P[indices[t]]);
+        for (int k = 0; k < 3; ++k) Nr[indices[t + k]] += fn;
+    }
+
+    std::vector<float> pos, nor, uv;
+    glm::vec3 bmin(1e9f), bmax(-1e9f);
+    for (size_t i = 0; i < P.size(); ++i)
+    {
+        glm::vec3 n = glm::normalize(Nr[i]);
+        pos.insert(pos.end(), {P[i].x, P[i].y, P[i].z, 1.0f});
+        nor.insert(nor.end(), {n.x, n.y, n.z, 0.0f});
+        uv.insert(uv.end(), {(P[i].x + P[i].z) * 0.5f, P[i].y * 0.5f});
+        bmin = glm::min(bmin, P[i]);
+        bmax = glm::max(bmax, P[i]);
+    }
+
+    GLuint vao;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    auto upload = [](const std::vector<float> &data, GLuint location, GLint dims)
+    {
+        GLuint vbo;
+        glGenBuffers(1, &vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+        glVertexAttribPointer(location, dims, GL_FLOAT, GL_FALSE, 0, 0);
+        glEnableVertexAttribArray(location);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    };
+    upload(pos, 0, 4);
+    upload(nor, 1, 4);
+    upload(uv, 2, 2);
+
+    GLuint ebo;
+    glGenBuffers(1, &ebo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(GLuint), indices.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+
+    SceneObject obj;
+    obj.name = name;
+    obj.first_index = 0;
+    obj.num_indices = indices.size();
+    obj.rendering_mode = GL_TRIANGLES;
+    obj.vertex_array_object_id = vao;
+    obj.bbox_min = bmin;
+    obj.bbox_max = bmax;
+    g_VirtualScene[name] = obj;
+}
+
+2. Cinco variantes
+
+No main(), depois de BuildBoxAndAddToVirtualScene("box");:
+
+cpp
+//                                  nome       meias-dimensões          raio  ruído  freq  seed
+BuildRockAndAddToVirtualScene("rock_A", {1.0f, 0.70f, 0.80f}, 0.25f, 0.05f, 2.0f, 1.0f); // bloco
+BuildRockAndAddToVirtualScene("rock_B", {1.3f, 0.45f, 0.90f}, 0.18f, 0.04f, 2.5f, 2.0f); // laje
+BuildRockAndAddToVirtualScene("rock_C", {0.6f, 1.10f, 0.70f}, 0.30f, 0.06f, 2.0f, 3.0f); // pilar
+BuildRockAndAddToVirtualScene("rock_D", {1.0f, 0.80f, 0.90f}, 0.35f, 0.14f, 3.0f, 4.0f); // bem irregular
+BuildRockAndAddToVirtualScene("rock_E", {0.9f, 0.80f, 0.90f}, 0.50f, 0.08f, 1.5f, 5.0f); /
+
+// Estrutura da pedra 
+struct RockObject
+{
+    std::string mesh_name;
+    glm::vec3 pos;
+    glm::vec3 scale;
+    std::vector<Tri> tris; // preenchido por BuildRockColliders()
+    glm::vec3 bmin, bmax;  // caixa envolvente em coordenadas de mundo
+};
+
+// Transforma os triângulos de cada rocha para coordenadas de mundo (pos + escala)
+void BuildRockColliders()
+{
+    for (RockObject &r : g_Rocks)
+    {
+        const SceneObject &o = g_VirtualScene[r.mesh_name];
+        r.tris.clear();
+        r.bmin = glm::vec3(1e9f);
+        r.bmax = glm::vec3(-1e9f);
+
+        for (size_t i = 0; i + 2 < o.tris.size(); i += 3)
+        {
+            Tri t;
+            t.a = r.pos + o.tris[i]     * r.scale;
+            t.b = r.pos + o.tris[i + 1] * r.scale;
+            t.c = r.pos + o.tris[i + 2] * r.scale;
+            r.tris.push_back(t);
+            for (const glm::vec3 &v : {t.a, t.b, t.c})
+            {
+                r.bmin = glm::min(r.bmin, v);
+                r.bmax = glm::max(r.bmax, v);
+            }
+        }
+        printf("Colisor %s: %d triangulos\n", r.mesh_name.c_str(), (int)r.tris.size());
+    }
+}
+
+// Ponto do triângulo mais próximo de p (Ericson, Real-Time Collision Detection)
+static glm::vec3 ClosestPointOnTriangle(const glm::vec3 &p, const Tri &t)
+{
+    glm::vec3 ab = t.b - t.a, ac = t.c - t.a, ap = p - t.a;
+    float d1 = glm::dot(ab, ap), d2 = glm::dot(ac, ap);
+    if (d1 <= 0.0f && d2 <= 0.0f) return t.a;
+
+    glm::vec3 bp = p - t.b;
+    float d3 = glm::dot(ab, bp), d4 = glm::dot(ac, bp);
+    if (d3 >= 0.0f && d4 <= d3) return t.b;
+
+    float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+        return t.a + ab * (d1 / (d1 - d3));
+
+    glm::vec3 cp = p - t.c;
+    float d5 = glm::dot(ab, cp), d6 = glm::dot(ac, cp);
+    if (d6 >= 0.0f && d5 <= d6) return t.c;
+
+    float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+        return t.a + ac * (d2 / (d2 - d6));
+
+    float va = d3 * d6 - d5 * d4;
+    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+        return t.b + (t.c - t.b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+
+    float denom = 1.0f / (va + vb + vc);
+    return t.a + ab * (vb * denom) + ac * (vc * denom);
+}
+
+static bool PlayerNearRock(const Player &p, const RockObject &r, float radius, float height, float margin)
+{
+    return !(p.posX + radius + margin < r.bmin.x || p.posX - radius - margin > r.bmax.x ||
+             p.posY + height + margin < r.bmin.y || p.posY - margin > r.bmax.y ||
+             p.posZ + radius + margin < r.bmin.z || p.posZ - radius - margin > r.bmax.z);
+}
+
+// Empurra o jogador para fora das rochas. Retorna true se ele está apoiado em cima de alguma.
+bool ResolvePlayerRockCollisions(Player &p, float radius, float height)
+{
+    bool landed = false;
+    const float offs[3] = {radius, height * 0.5f, height - radius}; // pés, meio, cabeça
+
+    for (int iter = 0; iter < 2; ++iter)
+        for (const RockObject &r : g_Rocks)
+        {
+            if (!PlayerNearRock(p, r, radius, height, 0.0f))
+                continue;
+
+            for (int k = 0; k < 3; ++k)
+                for (const Tri &t : r.tris)
+                {
+                    glm::vec3 c(p.posX, p.posY + offs[k], p.posZ);
+                    glm::vec3 d = c - ClosestPointOnTriangle(c, t);
+                    float dist2 = glm::dot(d, d);
+                    if (dist2 >= radius * radius || dist2 < 1e-10f)
+                        continue;
+
+                    float dist = std::sqrt(dist2);
+                    glm::vec3 n = d / dist;
+                    float pen = radius - dist;
+
+                    if (n.y > 0.7f)         // chão / topo: corrige só na vertical (não escorrega)
+                    {
+                        p.posY += pen / n.y;
+                        landed = true;
+                    }
+                    else if (n.y < -0.7f)   // teto
+                    {
+                        p.posY -= pen / (-n.y);
+                        if (p.velocidadeY > 0.0f) p.velocidadeY = 0.0f;
+                    }
+                    else                    // parede: corrige na horizontal
+                    {
+                        float hl2 = n.x * n.x + n.z * n.z;
+                        p.posX += n.x * pen / hl2;
+                        p.posZ += n.z * pen / hl2;
+                    }
+                }
+        }
+    return landed;
+}
+
+// Contato de escalada com as rochas: só conta superfícies íngremes (paredes)
+static bool FindRockClimbContact(const Player &p, float radius, float height, ClimbContact &out)
+{
+    const float R = radius + CLIMB_REACH;
+    const float offs[3] = {radius, height * 0.5f, height - radius};
+    float best = std::numeric_limits<float>::max();
+    out = ClimbContact();
+
+    for (const RockObject &r : g_Rocks)
+    {
+        if (!PlayerNearRock(p, r, radius, height, CLIMB_REACH))
+            continue;
+
+        for (int k = 0; k < 3; ++k)
+            for (const Tri &t : r.tris)
+            {
+                glm::vec3 c(p.posX, p.posY + offs[k], p.posZ);
+                glm::vec3 q = ClosestPointOnTriangle(c, t);
+                glm::vec3 d = c - q;
+                float dist2 = glm::dot(d, d);
+                if (dist2 > R * R || dist2 < 1e-10f)
+                    continue;
+
+                float dist = std::sqrt(dist2);
+                glm::vec3 n = d / dist;
+                if (std::fabs(n.y) > 0.7f)      // chão ou teto: não dá para se agarrar
+                    continue;
+
+                if (dist < best)
+                {
+                    best = dist;
+                    out.hit = true;
+                    out.point = glm::vec3(q.x, p.posY, q.z);
+                    out.normal = glm::normalize(glm::vec3(n.x, 0.0f, n.z));
+                    out.distance = dist;
+                }
+            }
+    }
+    return out.hit;
+}
+
+# PROMPT 16 
+
+Me ajuda a definir funções que fazem a camera nao atravessar objetos como boxes e o chão 
+
+# RESPOSTA 
+
+// Retorna true se o ponto p (com folga "margin") está dentro de algo sólido
+bool CameraPointInsideSolid(const glm::vec3 &p, float margin)
+{
+    // Chão (plano em y = 0)
+    if (p.y < margin)
+        return true;
+
+    // Caixas e paredão
+    for (const BoxObject &b : g_Boxes)
+    {
+        if (p.x > b.pos.x - b.scale.x / 2 - margin && p.x < b.pos.x + b.scale.x / 2 + margin &&
+            p.y > b.pos.y - margin                 && p.y < b.pos.y + b.scale.y + margin &&
+            p.z > b.pos.z - b.scale.z / 2 - margin && p.z < b.pos.z + b.scale.z / 2 + margin)
+            return true;
+    }
+    return false;
+}
+
+// Puxa a câmera para perto do jogador até não haver sólido no caminho
+void ApplyCameraCollision(Camera &cam)
+{
+    if (cam.isPrimeiraPessoa)
+        return;
+
+    glm::vec3 target  = glm::vec3(cam.lookat_l);    // pescoço do jogador
+    glm::vec3 desired = glm::vec3(cam.position_c);  // onde a câmera queria ficar
+    glm::vec3 d = desired - target;
+
+    const int   steps  = 60;
+    const float margin = 0.4f;
+    float tFree = 1.0f;
+
+    for (int i = 1; i <= steps; ++i)
+    {
+        float t = (float)i / steps;
+        if (CameraPointInsideSolid(target + d * t, margin))
+        {
+            tFree = (float)(i - 1) / steps;
+            break;
+        }
+    }
+
+    const float tMin = 0.15f; // nunca cola dentro do personagem
+    if (tFree < tMin)
+        tFree = tMin;
+
+    glm::vec3 newPos = target + d * tFree;
+    cam.position_c  = glm::vec4(newPos, 1.0f);
+    cam.view_vector = cam.lookat_l - cam.position_c;
+}
+
+# PROMPT 17 
+
+tá agora eu quero implementar um vento no programa igual ao jogo PEAK  , que funciona na base de curva de bezier , e sopra de 50s a 50s. O vento deve ter direções aleatórias e afeta o movimeto do personagem seja em movimento em solo , seja escalando seja no ar. Deve haver algum tipo de sinal gráfico (se eu tiver que baixar alguma textura de vento ou algo , me avise) que mostre que está ventando no jogo
+
+# RESPOSTA 
+
+Dá para fazer sem baixar textura nenhuma. O sinal gráfico são riscos brancos translúcidos cruzando a tela na direção do vento, gerados por código, mais um aviso de texto. Se depois quiser algo mais bonito (folhas, poeira), aí sim vale uma textura.
+
+Faça numa branch nova para não misturar com o resto: git switch -c vento.
+
+Como funciona
+A cada 50 s começa uma rajada de 14 s, com direção aleatória.
+A força da rajada (0 a 1) segue uma curva de Bézier cúbica no tempo. Ela sobe suave, segura o pico e desce suave.
+O vento afeta o jogador de três jeitos:
+No chão: empurra a posição.
+No ar: acelera o impulso do pulo, então ele derrapa no ar.
+Escalando: empurra pelos lados e, se sopra para longe da parede, faz o jogador escorregar para baixo.
+Passo 1: criar src/wind.h
+cpp
+#ifndef WIND_H
+#define WIND_H
+#include <cmath>
+#include <cstdlib>
+
+struct Wind
+{
+    float intervalo = 50.0f; // segundos entre rajadas
+    float duracao   = 14.0f; // duração de cada rajada
+    float espera    = 0.0f;  // tempo desde o fim da última rajada
+    float t         = 0.0f;  // tempo dentro da rajada atual
+    bool  ativo     = false;
+    float dirX = 0.0f, dirZ = 1.0f; // direção horizontal (unitária)
+    float forca = 0.0f;             // 0..1, vem da curva de Bézier
+
+    // Bézier cúbica: P0 = 0, P1 = P2 = 1.333, P3 = 0  ->  pico de 1.0 no meio
+    static float bezier(float u)
+    {
+        const float P1 = 1.3333f, P2 = 1.3333f;
+        float v = 1.0f - u;
+        return 3.0f * v * v * u * P1 + 3.0f * v * u * u * P2;
+    }
+
+    void atualizar(float dt)
+    {
+        if (!ativo)
+        {
+            forca = 0.0f;
+            espera += dt;
+            if (espera >= intervalo)
+            {
+                ativo = true;
+                t = 0.0f;
+                float ang = 6.2831853f * (float)rand() / (float)RAND_MAX;
+                dirX = std::sin(ang);
+                dirZ = std::cos(ang);
+            }
+        }
+        else
+        {
+            t += dt;
+            float u = t / duracao;
+            if (u >= 1.0f) { ativo = false; espera = 0.0f; forca = 0.0f; }
+            else           { forca = bezier(u); }
+        }
+    }
+};
+#endif
+Passo 2: character.h (efeito no jogador)
+
+Dentro da classe Player, adicione este método (por exemplo logo depois de atualizarFisica):
+
+cpp
+  // (windX, windZ) = direção * força, com módulo de 0 a 1
+  void aplicarVento(float windX, float windZ, float deltaT)
+  {
+    if (windX * windX + windZ * windZ < 1e-6f)
+      return;
+
+    if (escalando)
+    {
+      // tangente da parede (mesma convenção usada em processaInput)
+      float dirX = paredeNZ, dirZ = -paredeNX;
+      float lateral = windX * dirX + windZ * dirZ;           // empurrão para os lados
+      float longe = windX * paredeNX + windZ * paredeNZ;     // > 0: sopra para longe da parede
+
+      posX += dirX * lateral * 3.0f * deltaT;
+      posZ += dirZ * lateral * 3.0f * deltaT;
+      if (longe > 0.0f)
+      {
+        posY -= longe * 2.5f * deltaT;                       // perde a pegada e escorrega
+        if (posY < alturaChao)
+          posY = alturaChao;
+      }
+    }
+    else if (isNoChao)
+    {
+      posX += windX * 3.5f * deltaT;
+      posZ += windZ * 3.5f * deltaT;
+    }
+    else
+    {
+      impulsoX += windX * 12.0f * deltaT;                    // no ar: acelera a deriva
+      impulsoZ += windZ * 12.0f * deltaT;
+    }
+  }
+
+As constantes 3.5, 12, 3 e 2.5 são a "força" em cada situação. Ajuste ao gosto.
+
+Passo 3: main.cpp
+
+3a. Junto dos outros #include "..." e #define:
+
+cpp
+#include "wind.h"
+#define WIND 13   // confira se 13 está livre (o seu colega usou 10, 12...)
+
+3b. Junto das globais (perto de Player player(...)) e dos uniforms:
+
+cpp
+Wind vento;
+GLint g_wind_alpha_uniform;
+
+3c. Em LoadShadersFromFiles(), junto dos outros glGetUniformLocation:
+
+cpp
+    g_wind_alpha_uniform = glGetUniformLocation(g_GpuProgramID, "wind_alpha");
+
+3d. Cole esta função antes do main():
+
+cpp
+void DrawWindStreaks(const Wind &w, const Player &p)
+{
+    if (w.forca < 0.02f)
+        return;
+
+    auto frac = [](float x) { return x - std::floor(x); };
+
+    float ang = atan2f(w.dirX, w.dirZ);
+    glm::vec3 dir(w.dirX, 0.0f, w.dirZ);
+    glm::vec3 right(w.dirZ, 0.0f, -w.dirX);
+    float t = (float)glfwGetTime();
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+
+    glUniform1i(g_object_id_uniform, WIND);
+    glUniform1f(g_wind_alpha_uniform, 0.55f * std::min(1.0f, w.forca));
+
+    for (int i = 0; i < 160; ++i)
+    {
+        float rx = frac(sinf(i * 12.9898f) * 43758.5453f);
+        float ry = frac(sinf(i * 78.2330f) * 12345.6789f);
+        float rz = frac(sinf(i * 39.3460f) * 98765.4321f);
+
+        // anda ao longo do vento e dá a volta (80 unidades), seguindo o jogador
+        float travel = fmodf(t * (25.0f + 20.0f * rz) + i * 7.3f, 80.0f) - 40.0f;
+
+        glm::vec3 pos = glm::vec3(p.posX, p.posY, p.posZ) + dir * travel + right * ((rx - 0.5f) * 70.0f);
+        pos.y += 0.5f + ry * 18.0f;
+
+        float len = 2.0f + 4.0f * w.forca;
+        glm::mat4 m = Matrix_Translate(pos.x, pos.y, pos.z) *
+                      Matrix_Rotate_Y(ang) *
+                      Matrix_Scale(0.05f, 0.05f, len);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject("box");
+    }
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+3e. No laço while, logo depois de player.atualizarFisica(deltaT);:
+
+cpp
+        vento.atualizar(deltaT);
+        player.aplicarVento(vento.dirX * vento.forca, vento.dirZ * vento.forca, deltaT);
+
+3f. Ainda no laço, depois de desenhar caixas, rochas e mochila (tem que ser o último desenho 3D, porque é transparente) e antes dos textos do HUD:
+
+cpp
+        DrawWindStreaks(vento, player);
+
+        if (vento.forca > 0.05f)
+            TextRendering_PrintString(window, "VENTO FORTE!", -0.15f, 0.85f, 1.5f);
+        else if (!vento.ativo && vento.intervalo - vento.espera < 5.0f)
+            TextRendering_PrintString(window, "Vento se aproximando...", -0.25f, 0.85f, 1.0f);
+
+3g. Em KeyCallback, uma tecla de teste para não esperar 50 s:
+
+cpp
+    if (key == GLFW_KEY_V && action == GLFW_PRESS)
+        vento.espera = vento.intervalo; // dispara uma rajada agora
+Passo 4: shader (shader_fragment.glsl)
+
+No topo, junto dos outros #define e uniform:
+
+glsl
+#define WIND 13
+uniform float wind_alpha;
+
+Primeira coisa dentro de main(), antes de qualquer outra linha:
+
+glsl
+    if (object_id == WIND)
+    {
+        color = vec4(0.95, 0.97, 1.0, wind_alpha);
+        return;
+    }
+Testar
+Compile e rode de bin\Debug. Aperte V: devem aparecer os riscos e o texto "VENTO FORTE!", subindo e descendo em ~14 s.
+
+# PROMPT 18 
+
+ Coloque ceu do jogo para um ceu parecido com o utilizado pelo jogo peak ajuste a iluminação direcional de phong e depois vamos crie um modelo para as palmeiras e coloque algumas no mapa.
+
+# RESPOSTA 
+
+1. Shader: funções e constante do Sol
+
+No topo do shader_fragment.glsl, junto dos outros #define, adicione:
+
+glsl
+#define SKY 14
+
+// SOL: direção fixa, do ponto em direção à luz (vem de trás e de cima do jogador no spawn)
+const vec3 SUN_DIR   = normalize(vec3(0.3, 0.8, -1.0));
+const vec3 SUN_COLOR = vec3(1.0, 0.95, 0.82);
+
+Logo antes do void main(), cole as funções de ruído para as nuvens:
+
+glsl
+float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+float vnoise(vec2 p)
+{
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+
+float fbm(vec2 p)
+{
+    return 0.5 * vnoise(p) + 0.25 * vnoise(p * 2.0) + 0.125 * vnoise(p * 4.0);
+}
+2. Shader: bloco do céu
+
+Dentro do main(), logo depois do bloco if (object_id == WIND) {...}:
+
+glsl
+    if (object_id == SKY)
+    {
+        // direção a partir do centro do cubo (o cubo do "box" vai de y=0 a y=1)
+        vec3 d = normalize(position_model.xyz - vec3(0.0, 0.5, 0.0));
+
+        vec3 horizon = vec3(0.78, 0.90, 1.00);
+        vec3 zenith  = vec3(0.10, 0.38, 0.85);
+        vec3 sky = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
+        if (d.y < 0.0)
+            sky = mix(horizon, vec3(0.62, 0.76, 0.92), clamp(-d.y * 3.0, 0.0, 1.0));
+
+        // Sol: disco + brilho
+        float s = max(dot(d, SUN_DIR), 0.0);
+        sky += vec3(1.0, 0.90, 0.60) * (pow(s, 700.0) * 2.0 + pow(s, 14.0) * 0.30);
+
+        // Nuvens estilo cartoon (bordas duras)
+        vec2 cp = d.xz / (d.y + 0.30) * 1.6;
+        float c = smoothstep(0.58, 0.64, fbm(cp));
+        c *= smoothstep(0.02, 0.18, d.y);
+        vec3 cloud = mix(vec3(1.0), vec3(0.82, 0.88, 0.97), smoothstep(0.64, 0.80, fbm(cp + 3.0)));
+        sky = mix(sky, cloud, c);
+
+        color = vec4(sky, 1.0);   // já em espaço de tela, sem gamma
+        return;
+    }
+3. Shader: Blinn-Phong
+
+Apague a linha vec4 l = normalize(vec4(0.3, 0.8, -1.0, 0.0)); (não é mais usada) e troque todo o trecho de "Equação de Iluminação" até color.rgb = Kd0 * (lambert + 0.01); por:
+
+glsl
+    // --- Coeficientes especulares por objeto (ks = intensidade, shin = brilho) ---
+    float ks = 0.0, shin = 16.0;
+    if      (object_id == ROCK)  { ks = 0.06; shin = 12.0; }
+    else if (object_id == WALL)  { ks = 0.04; shin = 10.0; }
+    else if (object_id == PLANE) { ks = 0.03; shin = 8.0;  }
+    else if (object_id == BOX)   { ks = 0.08; shin = 12.0; }
+    else if (object_id == APPLE) { ks = 0.70; shin = 64.0; }
+    else if (object_id == BACKPACK) { ks = 0.15; shin = 24.0; }
+    else if (object_id == HAND || object_id == CHARACTER_BODY ||
+             object_id == CHARACTER_HEAD || object_id == CHARACTER_CLOTHES ||
+             object_id == CHARACTER_HAT) { ks = 0.15; shin = 24.0; }
+
+    // --- Modelo de Blinn-Phong (luz direcional = Sol) ---
+    vec3 N = normalize(n.xyz);
+    vec3 L = SUN_DIR;
+    vec3 V = normalize((camera_position - p).xyz);
+    vec3 H = normalize(L + V);                       // vetor half-way
+
+    // Ambiente: hemisférico (céu em cima, terra embaixo)
+    vec3 ambient = mix(vec3(0.22, 0.17, 0.12), vec3(0.34, 0.44, 0.62), N.y * 0.5 + 0.5);
+
+    float diff = max(dot(N, L), 0.0);
+    float spec = (diff > 0.0) ? pow(max(dot(N, H), 0.0), shin) : 0.0;
+
+    color.rgb = Kd0 * ambient + Kd0 * SUN_COLOR * diff + SUN_COLOR * ks * spec;
+
+Mantenha o resto (color.a = 1; e o pow(color.rgb, 1/2.2) final).
+
+4. main.cpp: desenhar o céu
+
+Junto dos #define: #define SKY 14
+
+No while, logo depois dos glUniformMatrix4fv(g_view_uniform...) e g_projection_uniform, e antes do desenho do chão:
+
+cpp
+        // Céu: cubo gigante centrado na câmera, visto por dentro
+        glDisable(GL_CULL_FACE);
+        glDepthMask(GL_FALSE);
+        glUniform1i(g_object_id_uniform, SKY);
+        glm::mat4 modelSky = Matrix_Translate(camera.position_c.x, camera.position_c.y - 200.0f, camera.position_c.z) *
+                             Matrix_Scale(400.0f, 400.0f, 400.0f);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(modelSky));
+        DrawVirtualObject("box");
+        glDepthMask(GL_TRUE);
+        glEnable(GL_CULL_FACE);
+
+O - 200.0f centraliza o cubo na câmera, porque o box vai de y = 0 a 1. O cubo tem meia-aresta 200 e diagonal ~346, dentro do far plane de 500.
+
+1. #defines, globais e protótipos (main.cpp)
+
+Junto dos outros #define:
+
+cpp
+#define PALM_TRUNK 16
+#define PALM_LEAF 17
+#define COLLIDER_ONLY 99   // caixa só de colisão, não é desenhada
+
+Junto das variáveis globais (depois de g_Boxes):
+
+cpp
+struct PalmObject
+{
+    std::string mesh;   // "palm_A" ou "palm_B"
+    glm::vec3 pos;      // base do tronco
+    float scale;
+    float rotY;
+};
+std::vector<PalmObject> g_Palms;
+std::map<std::string, float> g_PalmHeight;
+
+Junto dos protótipos, no topo:
+
+cpp
+static void UploadMesh(const char *name, const std::vector<glm::vec3> &P, const std::vector<glm::vec3> &N,
+                       const std::vector<glm::vec2> &UV, const std::vector<GLuint> &I);
+void BuildPalmAndAddToVirtualScene(const char *name, float height, float lean, int fronds, float frondLen, float seed);
+2. Funções novas
+
+Cole depois de BuildBoxAndAddToVirtualScene. Se você já colou a UploadMesh antes, não duplique.
+
+cpp
+static void UploadMesh(const char *name, const std::vector<glm::vec3> &P, const std::vector<glm::vec3> &N,
+                       const std::vector<glm::vec2> &UV, const std::vector<GLuint> &I)
+{
+    std::vector<float> pos, nor, uv;
+    glm::vec3 bmin(1e9f), bmax(-1e9f);
+    for (size_t i = 0; i < P.size(); ++i)
+    {
+        pos.insert(pos.end(), {P[i].x, P[i].y, P[i].z, 1.0f});
+        nor.insert(nor.end(), {N[i].x, N[i].y, N[i].z, 0.0f});
+        uv.insert(uv.end(), {UV[i].x, UV[i].y});
+        bmin = glm::min(bmin, P[i]);
+        bmax = glm::max(bmax, P[i]);
+    }
+
+    GLuint vao;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    auto upload = [](const std::vector<float> &data, GLuint location, GLint dims)
+    {
+        GLuint vbo;
+        glGenBuffers(1, &vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER, data.size() * sizeof(float), data.data(), GL_STATIC_DRAW);
+        glVertexAttribPointer(location, dims, GL_FLOAT, GL_FALSE, 0, 0);
+        glEnableVertexAttribArray(location);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    };
+    upload(pos, 0, 4);
+    upload(nor, 1, 4);
+    upload(uv, 2, 2);
+
+    GLuint ebo;
+    glGenBuffers(1, &ebo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, I.size() * sizeof(GLuint), I.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+
+    SceneObject obj;
+    obj.name = name;
+    obj.first_index = 0;
+    obj.num_indices = I.size();
+    obj.rendering_mode = GL_TRIANGLES;
+    obj.vertex_array_object_id = vao;
+    obj.bbox_min = bmin;
+    obj.bbox_max = bmax;
+    g_VirtualScene[name] = obj;
+}
+
+// Gera name+"_trunk" e name+"_leaves"
+void BuildPalmAndAddToVirtualScene(const char *name, float height, float lean, int fronds, float frondLen, float seed)
+{
+    const float PI = 3.14159265f, PI2 = 6.2831853f;
+    g_PalmHeight[name] = height;
+
+    // linha central do tronco (curvada), t em [0,1]
+    auto center = [&](float t)
+    {
+        return glm::vec3(lean * t * t + 0.12f * (sinf(t * 5.0f + seed) - sinf(seed)), height * t, 0.0f);
+    };
+
+    auto addNormals = [](const std::vector<glm::vec3> &P, const std::vector<GLuint> &I)
+    {
+        std::vector<glm::vec3> N(P.size(), glm::vec3(0.0f));
+        for (size_t t = 0; t < I.size(); t += 3)
+        {
+            glm::vec3 fn = glm::cross(P[I[t + 1]] - P[I[t]], P[I[t + 2]] - P[I[t]]);
+            for (int k = 0; k < 3; ++k)
+                N[I[t + k]] += fn;
+        }
+        for (glm::vec3 &n : N)
+            n = glm::length(n) > 1e-8f ? glm::normalize(n) : glm::vec3(0, 1, 0);
+        return N;
+    };
+
+    // ---------- TRONCO ----------
+    {
+        const int S = 14, SIDES = 10;
+        std::vector<glm::vec3> P;
+        std::vector<glm::vec2> UV;
+        std::vector<GLuint> I;
+
+        for (int j = 0; j <= S; ++j)
+        {
+            float t = (float)j / S;
+            glm::vec3 c = center(t);
+            float r = (0.65f - 0.30f * t) * (1.0f + 0.6f * powf(1.0f - t, 8.0f)); // base alargada
+            for (int i = 0; i < SIDES; ++i)
+            {
+                float a = PI2 * i / SIDES;
+                P.push_back(c + glm::vec3(r * cosf(a), 0.0f, r * sinf(a)));
+                UV.push_back({(float)i / SIDES, t * height});
+            }
+        }
+        for (int j = 0; j < S; ++j)
+            for (int i = 0; i < SIDES; ++i)
+            {
+                int n = (i + 1) % SIDES;
+                GLuint a = j * SIDES + i, b = j * SIDES + n, c = (j + 1) * SIDES + n, d = (j + 1) * SIDES + i;
+                float am = PI2 * (i + 0.5f) / SIDES;
+                glm::vec3 want(cosf(am), 0.0f, sinf(am));
+                GLuint tri[2][3] = {{a, b, c}, {a, c, d}};
+                for (auto &tr : tri)
+                {
+                    glm::vec3 fn = glm::cross(P[tr[1]] - P[tr[0]], P[tr[2]] - P[tr[0]]);
+                    if (glm::dot(fn, want) < 0.0f)   // garante a face voltada para fora
+                        std::swap(tr[1], tr[2]);
+                    I.insert(I.end(), {tr[0], tr[1], tr[2]});
+                }
+            }
+        UploadMesh((std::string(name) + "_trunk").c_str(), P, addNormals(P, I), UV, I);
+    }
+
+    // ---------- FOLHAS (faixas em Bézier cúbica) ----------
+    {
+        const int K = 10;
+        std::vector<glm::vec3> P;
+        std::vector<glm::vec2> UV;
+        std::vector<GLuint> I;
+        glm::vec3 top = center(1.0f) + glm::vec3(0.0f, 0.2f, 0.0f);
+        glm::vec3 up(0, 1, 0);
+
+        for (int f = 0; f < fronds; ++f)
+        {
+            float phi = PI2 * f / fronds + 0.5f * sinf(seed * 3.1f + f * 2.3f);
+            float L = frondLen * (0.85f + 0.3f * (0.5f + 0.5f * sinf(seed + f * 4.7f)));
+            float lift = 0.35f + 0.5f * (0.5f + 0.5f * sinf(f * 1.9f + seed));
+            glm::vec3 d(cosf(phi), 0.0f, sinf(phi));
+            glm::vec3 side(-d.z, 0.0f, d.x);
+
+            glm::vec3 P0 = top;
+            glm::vec3 P1 = top + d * (0.30f * L) + up * (0.50f * L * lift);
+            glm::vec3 P2 = top + d * (0.70f * L) + up * (0.55f * L * lift);
+            glm::vec3 P3 = top + d * (0.95f * L) + up * (L * (0.5f * lift - 0.35f)); // ponta cai
+
+            GLuint base = (GLuint)P.size();
+            for (int k = 0; k <= K; ++k)
+            {
+                float t = (float)k / K, u = 1.0f - t;
+                glm::vec3 c = u*u*u*P0 + 3.0f*u*u*t*P1 + 3.0f*u*t*t*P2 + t*t*t*P3;
+                float w = 0.14f * L * sinf(PI * powf(t, 0.75f));   // largura da folha
+                P.push_back(c - side * w + glm::vec3(0, -0.35f * w, 0)); UV.push_back({0.0f, t});
+                P.push_back(c);                                           UV.push_back({0.5f, t});
+                P.push_back(c + side * w + glm::vec3(0, -0.35f * w, 0)); UV.push_back({1.0f, t});
+            }
+            for (int k = 0; k < K; ++k)
+                for (int col = 0; col < 2; ++col)
+                {
+                    GLuint a = base + 3 * k + col, b = base + 3 * k + col + 1;
+                    GLuint c = base + 3 * (k + 1) + col + 1, e = base + 3 * (k + 1) + col;
+                    GLuint tri[2][3] = {{a, b, c}, {a, c, e}};
+                    for (auto &tr : tri)
+                    {
+                        glm::vec3 fn = glm::cross(P[tr[1]] - P[tr[0]], P[tr[2]] - P[tr[0]]);
+                        if (glm::dot(fn, up) < 0.0f)
+                            std::swap(tr[1], tr[2]);
+                        I.insert(I.end(), {tr[0], tr[1], tr[2]});
+                    }
+                }
+        }
+        UploadMesh((std::string(name) + "_leaves").c_str(), P, addNormals(P, I), UV, I);
+    }
+}
+3. Criar e posicionar as palmeiras (main())
+
+Depois das rochas (BuildRockColliders();) e antes do bloco das maçãs:
+
+cpp
+    //                               nome     altura lean folhas comprimento seed
+    BuildPalmAndAddToVirtualScene("palm_A", 12.0f, 0.7f, 9, 7.0f, 1.0f);
+    BuildPalmAndAddToVirtualScene("palm_B", 15.0f, 0.5f, 8, 8.0f, 4.0f);
+
+    // Posições das instâncias (ajuste para não ficarem dentro de rochas)
+    const glm::vec3 palmSpots[] = {
+        {60, 0, -85}, {-60, 0, -110}, {140, 0, -20}, {-140, 0, -40},
+        {90, 0, 30}, {-110, 0, 60}, {30, 0, -60}, {-35, 0, -75}};
+    for (int i = 0; i < 8; ++i)
+        g_Palms.push_back({(i % 2) ? "palm_B" : "palm_A", palmSpots[i],
+                           0.9f + 0.1f * (i % 3), i * 1.7f});
+
+    // Colisão dos troncos: caixas invisíveis, escaláveis
+    for (const PalmObject &pm : g_Palms)
+        g_Boxes.push_back({pm.pos,
+                           {1.8f * pm.scale, 0.85f * g_PalmHeight[pm.mesh] * pm.scale, 1.8f * pm.scale},
+                           COLLIDER_ONLY});
+4. Desenho (while)
+
+4a. No laço que desenha as caixas, pule as invisíveis:
+
+cpp
+        for (const BoxObject &b : g_Boxes)
+        {
+            if (b.type == COLLIDER_ONLY)
+                continue;
+            glUniform1i(g_object_id_uniform, b.type);
+            ...
+
+4b. Logo depois do laço das rochas e antes da água:
+
+cpp
+        for (const PalmObject &pm : g_Palms)
+        {
+            glm::mat4 m = Matrix_Translate(pm.pos.x, pm.pos.y, pm.pos.z) *
+                          Matrix_Rotate_Y(pm.rotY) *
+                          Matrix_Scale(pm.scale, pm.scale, pm.scale);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+
+            glUniform1i(g_object_id_uniform, PALM_TRUNK);
+            DrawVirtualObject((pm.mesh + "_trunk").c_str());
+
+            glDisable(GL_CULL_FACE);   // a folha é de dupla face
+            glUniform1i(g_object_id_uniform, PALM_LEAF);
+            DrawVirtualObject((pm.mesh + "_leaves").c_str());
+            glEnable(GL_CULL_FACE);
+        }
+
+4c. Se você já colocou as sombras, adicione o mesmo laço dentro de DrawShadowCasters, depois das caixas (a Matrix_Rotate_Y, Matrix_Scale e os dois DrawVirtualObject são idênticos; no final do laço, deixe o culling ligado).
+
+5. Shader
+
+No topo do shader_fragment.glsl:
+
+glsl
+#define PALM_TRUNK 16
+#define PALM_LEAF 17
+
+Na cadeia de else if que define Kd0, adicione:
+
+glsl
+    } else if (object_id == PALM_TRUNK) {
+        float ring = step(0.5, fract(texcoords.y / 0.9));      // anéis do tronco
+        Kd0 = mix(vec3(0.34, 0.21, 0.11), vec3(0.50, 0.33, 0.17), ring);
+    } else if (object_id == PALM_LEAF) {
+        float edge  = abs(texcoords.x - 0.5) * 2.0;             // 0 = nervura, 1 = borda
+        float teeth = abs(sin(texcoords.y * 3.14159 * 14.0));   // folíolos
+        if (edge > 0.25 + 0.75 * teeth)
+            discard;                                            // recorta a folha em "penas"
+        Kd0 = mix(vec3(0.10, 0.42, 0.14), vec3(0.42, 0.80, 0.22), edge);
+        if (edge < 0.07)
+            Kd0 = vec3(0.45, 0.38, 0.15);                       // nervura central
+    }
+
+Logo depois de vec3 N = normalize(n.xyz); no Blinn-Phong:
+
+glsl
+    if (object_id == PALM_LEAF && !gl_FrontFacing)
+        N = -N;   // folha de dupla face: inverte a normal do lado de trás
+
+# PROMPT 19 
+
+Adicione uma camada de agua baixa , que não ultrapasse a altura das rochas 
+
+# RESPOSTA 
+
+Passo 1: definir a altura da água
+
+No main.cpp, junto dos outros #define:
+
+cpp
+#define WATER 15
+#define WATER_Y 0.6f
+
+0.6 é a altura da água acima do chão. Quanto menor, mais rasa.
+
+Passo 2: variável do tempo
+
+Junto das outras variáveis globais de uniform:
+
+cpp
+GLint g_time_uniform;
+
+Em LoadShadersFromFiles(), junto dos outros glGetUniformLocation:
+
+cpp
+g_time_uniform = glGetUniformLocation(g_GpuProgramID, "time");
+Passo 3: desenhar a água
+
+No while, depois de desenhar rochas, caixas, mochila e maçãs, e antes do DrawWindStreaks, cole:
+
+cpp
+        // Água rasa cobrindo o chão (transparente: vem depois de tudo que é opaco)
+        {
+            GLboolean blendAntes = glIsEnabled(GL_BLEND);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+
+            glUniform1i(g_object_id_uniform, WATER);
+            glUniform1f(g_time_uniform, tempoAtual);
+
+            glm::mat4 mAgua = Matrix_Translate(0.0f, WATER_Y, 0.0f) *
+                              Matrix_Scale(GROUND_DEFAULT_SX, 1.0f, GROUND_DEFAULT_SZ);
+            glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(mAgua));
+            DrawVirtualObject("the_plane");
+
+            glDepthMask(GL_TRUE);
+            if (!blendAntes)
+                glDisable(GL_BLEND);
+        }
+
+Ele reaproveita o mesmo plano do chão, só que mais alto e transparente.
+
+Passo 4: shader (shader_fragment.glsl)
+
+4a. No topo, junto dos #define:
+
+glsl
+#define WATER 15
+
+e junto dos uniform:
+
+glsl
+uniform float time;
+
+4b. Logo depois da linha vec4 v = normalize(camera_position - p);, cole:
+
+glsl
+    if (object_id == WATER)
+    {
+        // Ondulações: perturbam a normal com ondas em coordenadas de mundo
+        float dx = 0.08 * (cos(p.x * 0.9 + time * 1.3) + cos((p.x + p.z) * 0.5 + time * 0.8));
+        float dz = 0.08 * (cos(p.z * 1.1 - time * 1.1) + cos((p.x + p.z) * 0.5 + time * 0.8));
+        vec3 Nw = normalize(vec3(-dx, 1.0, -dz));
+        vec3 Vw = normalize((camera_position - p).xyz);
+        vec3 Hw = normalize(SUN_DIR + Vw);
+
+        float fres  = pow(1.0 - max(dot(Nw, Vw), 0.0), 3.0);
+        float diffw = max(dot(Nw, SUN_DIR), 0.0);
+        float specw = pow(max(dot(Nw, Hw), 0.0), 120.0);
+
+        vec3 shallow = vec3(0.30, 0.80, 0.70);
+        vec3 deep    = vec3(0.05, 0.35, 0.55);
+        vec3 rgb = mix(shallow, deep, 0.35) * (0.55 + 0.45 * diffw);
+        rgb = mix(rgb, vec3(0.78, 0.90, 1.00), fres * 0.6);   // reflexo do céu
+        rgb += SUN_COLOR * specw * 1.5;                       // brilho do Sol
+
+        float alpha = mix(0.55, 0.85, fres);                  // transparência
+        color = vec4(pow(rgb, vec3(1.0 / 2.2)), alpha);
+        return;
+    }
+
+Esse bloco usa SUN_DIR e SUN_COLOR, então eles precisam estar declarados fora do main(), como corrigimos antes.
+
+# PROMPT 20 
+ Adicione sombras no mapa com base na fonte de luz principal pontual do mapa ( o sol ja definido )
+
+# RESPOSTA
+
+1. Globais e função de criação (main.cpp)
+
+Junto das globais:
+
+cpp
+GLuint g_ShadowFBO = 0, g_ShadowTex = 0;
+const int SHADOW_RES = 2048;
+GLint g_light_vp_uniform;
+
+Em LoadShadersFromFiles():
+
+cpp
+    g_light_vp_uniform = glGetUniformLocation(g_GpuProgramID, "light_vp");
+    // (dentro do bloco com glUseProgram, junto dos TextureImageN)
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "ShadowMap"), 7);
+
+Antes do main():
+
+cpp
+void CreateShadowMap()
+{
+    glGenTextures(1, &g_ShadowTex);
+    glActiveTexture(GL_TEXTURE7);                 // unidades 0..6 já são das texturas
+    glBindTexture(GL_TEXTURE_2D, g_ShadowTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, SHADOW_RES, SHADOW_RES, 0,
+                 GL_DEPTH_COMPONENT, GL_FLOAT, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    float border[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
+
+    glGenFramebuffers(1, &g_ShadowFBO);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowFBO);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, g_ShadowTex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        fprintf(stderr, "ERROR: framebuffer do shadow map incompleto\n");
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+No main(), depois de todos os LoadTextureImage: CreateShadowMap();
+
+2. Função que desenha quem projeta sombra
+
+Coloque logo acima do int main(...):
+
+cpp
+void DrawShadowCasters(const glm::mat4 &modelPersonagem)
+{
+    glUniform1i(g_object_id_uniform, ROCK);
+    for (const RockObject &r : g_Rocks)
+    {
+        glm::mat4 m = Matrix_Translate(r.pos.x, r.pos.y, r.pos.z) * Matrix_Scale(r.scale.x, r.scale.y, r.scale.z);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject(r.mesh_name.c_str());
+    }
+
+    for (const BoxObject &b : g_Boxes)
+    {
+#ifdef COLLIDER_ONLY
+        if (b.type == COLLIDER_ONLY) continue;   // caixas invisíveis não projetam sombra
+#endif
+        glUniform1i(g_object_id_uniform, b.type);
+        glm::mat4 m = Matrix_Translate(b.pos.x, b.pos.y, b.pos.z) * Matrix_Scale(b.scale.x, b.scale.y, b.scale.z);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject("box");
+    }
+
+    // O personagem projeta sombra mesmo em primeira pessoa
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(modelPersonagem));
+    glUniform1i(g_object_id_uniform, CHARACTER_BODY);    DrawVirtualObject("the_peakchar_body");
+    glUniform1i(g_object_id_uniform, CHARACTER_CLOTHES); DrawVirtualObject("the_peakchar_clothes");
+    glUniform1i(g_object_id_uniform, CHARACTER_HEAD);    DrawVirtualObject("the_peakchar_head");
+    glUniform1i(g_object_id_uniform, CHARACTER_HAT);     DrawVirtualObject("the_peakchar_hat");
+}
+
+Se você tiver palmeiras, adicione aqui o mesmo laço de desenho delas (tronco e folhas).
+
+3. Passo de sombra no while
+
+3a. Mova para antes do passo de sombra as linhas que calculam anguloCorpo e model_personagem (hoje ficam depois do desenho do chão). Apague-as do lugar antigo para não duplicar.
+
+3b. Logo depois de glUseProgram(g_GpuProgramID); e antes de glUniformMatrix4fv(g_view_uniform...) do passo normal, cole:
+
+cpp
+        // ---------- PASSO 1: mapa de sombra (câmera ortográfica no Sol) ----------
+        glm::mat4 lightVP;
+        {
+            glm::vec3 sun = glm::normalize(glm::vec3(0.3f, 0.8f, -1.0f));   // IGUAL ao SUN_DIR do shader
+            const float R = 120.0f;                                         // meia-largura da área com sombra
+
+            glm::mat4 lightView = Matrix_Camera_View(glm::vec4(sun * 300.0f, 1.0f),
+                                                     glm::vec4(-sun, 0.0f),
+                                                     glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+            // centraliza a área no jogador, "travando" no tamanho do texel (evita a sombra tremer)
+            glm::vec4 cl = lightView * glm::vec4(player.posX, player.posY, player.posZ, 1.0f);
+            float texel = 2.0f * R / SHADOW_RES;
+            cl.x = floorf(cl.x / texel) * texel;
+            cl.y = floorf(cl.y / texel) * texel;
+            glm::mat4 lightProj = Matrix_Orthographic(cl.x - R, cl.x + R, cl.y - R, cl.y + R,
+                                                      cl.z + 400.0f, cl.z - 400.0f);
+            lightVP = lightProj * lightView;
+
+            glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(lightView));
+            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(lightProj));
+
+            // não pode amostrar a textura em que está desenhando
+            glActiveTexture(GL_TEXTURE7);
+            glBindTexture(GL_TEXTURE_2D, 0);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowFBO);
+            glViewport(0, 0, SHADOW_RES, SHADOW_RES);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(2.0f, 4.0f);                // reduz "acne" de sombra
+            DrawShadowCasters(model_personagem);
+            glDisable(GL_POLYGON_OFFSET_FILL);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            int fw, fh;
+            glfwGetFramebufferSize(window, &fw, &fh);
+            glViewport(0, 0, fw, fh);
+
+            glBindTexture(GL_TEXTURE_2D, g_ShadowTex);  // volta a ligar na unidade 7
+            glUniformMatrix4fv(g_light_vp_uniform, 1, GL_FALSE, glm::value_ptr(lightVP));
+        }
+
+O passo normal continua como está: ele reenvia view e projection da câmera do jogador logo depois.
+
+4. Shader
+
+No topo, junto dos uniform:
+
+glsl
+uniform mat4 light_vp;
+uniform sampler2D ShadowMap;
+
+Depois das constantes SUN_DIR e SUN_COLOR (fora do main()), cole a função:
+
+glsl
+float ShadowFactor(vec4 pw, vec3 N)
+{
+    // desloca o ponto ao longo da normal: tira o "acne" sem precisar de bias grande
+    vec4 pl = light_vp * vec4(pw.xyz + N * 0.35, 1.0);
+    vec3 sc = pl.xyz / pl.w * 0.5 + 0.5;
+    if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0)
+        return 1.0;                                  // fora do mapa: iluminado
+
+    float bias = 0.0003;
+    vec2 texel = 1.0 / vec2(textureSize(ShadowMap, 0));
+    float lit = 0.0;
+    for (int i = -1; i <= 1; ++i)                    // PCF 3x3: borda suave
+        for (int j = -1; j <= 1; ++j)
+            lit += (sc.z - bias <= texture(ShadowMap, sc.xy + vec2(i, j) * texel).r) ? 1.0 : 0.0;
+    return lit / 9.0;
+}
+
+No final do main(), troque a linha color.rgb = Kd0 * ambient + ... por:
+
+glsl
+    float sh = (diff > 0.0) ? ShadowFactor(p, N) : 1.0;
+    color.rgb = Kd0 * ambient + sh * (Kd0 * SUN_COLOR * diff + SUN_COLOR * ks * spec);
+
