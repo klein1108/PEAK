@@ -1860,3 +1860,28 @@ Implementação:
   - chame `gameUI.carregarFundo(hudVida)` logo depois de `hudItens.carregarSprites(hudVida)`;
   - no loop, depois de `const bool modoMorte = ...`, se `g_Estado == EstadoJogo::MenuInicial`: faça `glViewport` com o framebuffer, `glClearColor(0,0,0,1)`, `glClear` (cor e profundidade), `gameUI.desenhar(window, hudVida, g_Estado, g_TempoMorte, g_CausaMorte)`, `glfwSwapBuffers`, `glfwPollEvents` e `continue`. Isso pula sombras, cenário e água, e o menu fica mais leve.
 
+# PROMPT 14
+Quero transformar a fogueira em um objeto interativo que encerra o jogo com uma tela de vitória:
+
+Quando o jogador estiver perto da fogueira, no chão e sem escalar, deve aparecer no HUD a dica "[F] Descansar na Fogueira", no mesmo estilo da dica de pegar maçã. Ao apertar F, o jogo entra no estado de vitória.
+A tela de vitória deve ser parecida com a de morte: o mundo congela e aparece um título "VOCE VENCEU" com uma frase, seguido dos botões Reiniciar, Tela inicial e Sair.
+A câmera deve ficar de frente para o personagem, olhando para ele. A transição deve ser suave, e a câmera não pode atravessar rochas.
+Reaproveite a estrutura que já existe: EstadoJogo, MenuUI, GameUI::desenhar, ExecutarAcaoUI e a navegação por mouse e teclado.
+
+Altere apenas os arquivos necessários (main.cpp e game_ui.h) e me diga o que mudou em cada um.
+
+# RESPOSTA
+Implementei a tela de vitória na fogueira, mas não compilei nem testei no jogo.
+
+game_ui.h
+
+Criei o estado EstadoJogo::Vitoria e o menu vitoria, com Reiniciar, Tela inicial e Sair lado a lado embaixo, como na morte.
+A tela mostra um brilho dourado, depois uma caixa dourada com "VOCE VENCEU" e "Voce chegou ao topo da montanha", e por último os botões. Isso acontece com 0,8 s e 1,8 s (TEMPO_MENU_VITORIA) depois da vitória.
+
+main.cpp
+
+Dica no HUD: perto da fogueira (até 5 de distância) aparece "[F] Descansar na Fogueira". Mirar uma maçã ou um kit continua tendo prioridade sobre o F.
+Ativação: apertar F chama IniciarVitoria(). O mundo congela, a roda da mochila fecha e o personagem se vira de costas para a fogueira, que fica atrás dele.
+Câmera: ela desliza em cerca de 1,6 s até a frente do personagem, a 8 de distância, olhando para ele. Se uma rocha estiver no caminho, ela se aproxima.
+Ações dos botões: reaproveitam o ExecutarAcaoUI, então Reiniciar, Tela inicial e Sair funcionam por mouse, teclado e Enter.
+Reinício: o tempo de vitória é zerado ao reiniciar o jogo.

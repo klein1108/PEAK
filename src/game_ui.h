@@ -20,6 +20,7 @@
 #define SUBTITULO_JOGO "Sobreviva a montanha"
 #define TEMPO_QUEDA_MORTE 0.9f // segundos que o corpo leva para tombar
 #define TEMPO_MENU_MORTE 2.2f  // segundos ate o menu da morte aparecer
+#define TEMPO_MENU_VITORIA 1.8f // segundos ate o menu da vitoria aparecer
 
 // Funcoes de texto definidas em textrendering.cpp (coordenadas NDC, -1..1)
 void TextRendering_PrintString(GLFWwindow *window, const std::string &str, float x, float y, float scale);
@@ -31,7 +32,8 @@ enum class EstadoJogo
     MenuInicial,
     Jogando,
     Pausado,
-    Morto
+    Morto,
+    Vitoria
 };
 
 enum class AcaoUI
@@ -186,7 +188,7 @@ public:
 class GameUI
 {
 public:
-    MenuUI inicial, pausa, morte;
+    MenuUI inicial, pausa, morte, vitoria;
     HudVida::Sprite fundoMenu; // imagem de fundo do menu inicial
     HudVida::Sprite logoMenu;  // logo do jogo (Peak_game_logo_black.svg rasterizado em data/logo_peak.png)
 
@@ -221,6 +223,9 @@ public:
         // Na morte o corpo fica no centro da tela, entao os botoes ficam embaixo, lado a lado
         morte.definir({{"REINICIAR", AcaoUI::NovoJogo}, {"TELA INICIAL", AcaoUI::TelaInicial}, {"SAIR", AcaoUI::Sair}},
                       -400.0f, true, 400.0f);
+        // Vitoria: mesmas opcoes da morte (o personagem fica no centro, botoes embaixo)
+        vitoria.definir({{"REINICIAR", AcaoUI::NovoJogo}, {"TELA INICIAL", AcaoUI::TelaInicial}, {"SAIR", AcaoUI::Sair}},
+                        -400.0f, true, 400.0f);
     }
 
     MenuUI *menuDe(EstadoJogo e)
@@ -233,6 +238,8 @@ public:
             return &pausa;
         case EstadoJogo::Morto:
             return &morte;
+        case EstadoJogo::Vitoria:
+            return &vitoria;
         default:
             return nullptr;
         }
@@ -240,7 +247,7 @@ public:
 
     void limparSelecao()
     {
-        for (MenuUI *m : {&inicial, &pausa, &morte})
+        for (MenuUI *m : {&inicial, &pausa, &morte, &vitoria})
         {
             m->selecionado = 0;
             m->pressionado = -1;
@@ -320,6 +327,22 @@ public:
             txt("PAUSADO", 0, 250, 500, 4.0f);
             txt("Esc: continuar   |   W/S ou mouse: escolher   |   Enter ou clique: confirmar", 0, -470, 1500, 1.0f);
             menu = &pausa;
+        }
+        else if (estado == EstadoJogo::Vitoria)
+        {
+            // tMorte = segundos desde a vitoria. Leve brilho dourado, depois o titulo e os botoes
+            const float dourado[3] = {0.95f, 0.75f, 0.20f};
+            const float ouro[3] = {0.95f, 0.80f, 0.25f};
+            float a = std::min(1.0f, std::max(0.0f, (tMorte - 0.2f) / 1.2f));
+            fundo(dourado, 0.16f * a);
+            if (tMorte >= 0.8f)
+            {
+                caixa(0, 330, 920, 180, ouro, 30, 6, 0.96f);
+                txt("VOCE VENCEU", 0, 350, 860, 6.0f);
+                txt("Voce chegou ao topo da montanha", 0, 280, 800, 1.3f);
+            }
+            if (tMorte >= TEMPO_MENU_VITORIA)
+                menu = &vitoria;
         }
         else // Morto
         {

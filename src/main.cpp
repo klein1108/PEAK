@@ -60,6 +60,8 @@
 // Modelo do kit (renomeie o arquivo e o .mtl sem espaços e ajuste o "mtllib" dentro do .obj)
 #define KIT_MODELO "../../data/first_aid_kit.obj"
 
+#define SMOKE 20 // fumaca da fogueira (billboards translucidos; alpha vem de wind_alpha)
+#define FOGUEIRA_RAIO_INTERACAO 5.0f // distancia (em x/z) para apertar F na fogueira
 #define FOGUEIRA 19 // fogueira: cor vem do material; as chamas brilham (veja shader_fragment.glsl)
 
 // Fogueira (modelo + .mtl em data/). Fica no ponto mais alto da montanha em (X, Z).
@@ -595,6 +597,8 @@ HudVida hudVida;
 GameUI gameUI;
 EstadoJogo g_Estado = EstadoJogo::MenuInicial;
 float g_TempoMorte = 0.0f;      // segundos desde a morte
+float g_TempoVitoria = 0.0f;    // segundos desde que chegou na fogueira
+glm::vec3 g_VitoriaCamIni(0.0f), g_VitoriaLookIni(0.0f); // camera no instante da vitoria (inicio da transicao)
 std::string g_CausaMorte;       // texto mostrado na tela de morte
 bool g_QuedaParaFrente = false; // true: cai de bruços (quando esta com a mochila nas costas)
 bool g_ResetMouse = true;       // o proximo evento do mouse so reinicia o "ultimo ponto" (evita pulo da camera)
@@ -904,6 +908,107 @@ static void PosicionarFogueira()
     g_FogueiraPos = glm::vec3(FOGUEIRA_X, y, FOGUEIRA_Z);
 }
 
+// true se o jogador esta perto o bastante da fogueira para interagir (F)
+static bool PertoDaFogueira()
+{
+    if (g_FogueiraFormas.empty())
+        return false;
+    float dx = player.posX - g_FogueiraPos.x, dz = player.posZ - g_FogueiraPos.z;
+    return dx * dx + dz * dz <= FOGUEIRA_RAIO_INTERACAO * FOGUEIRA_RAIO_INTERACAO &&
+           std::fabs(player.posY - g_FogueiraPos.y) < 4.0f;
+}
+
+// Coluna de fumaca gigante saindo da fogueira: quadrados sempre virados para a camera, com borda
+// suave (shader SMOKE). Fraca na base e cada vez mais densa e larga conforme sobe, para ser vista
+// de longe no ceu. Desenhada por ultimo (translucida), do mais longe para o mais perto.
+static void DesenharFumacaFogueira(float t)
+{
+    if (g_FogueiraFormas.empty())
+        return;
+
+    const int N = 70;            // particulas
+    const float VIDA = 18.0f;    // segundos para uma particula subir a coluna inteira
+    const float ALTURA = 190.0f; // altura da coluna
+    const float TAM_BASE = 3.0f, TAM_TOPO = 55.0f;
+    const glm::vec2 DERIVA(30.0f, 12.0f); // quanto a coluna entorta (em x, z) ate o topo
+
+    auto frac = [](float x)
+    { return x - std::floor(x); };
+
+    glm::vec3 fwd = glm::normalize(glm::vec3(camera.view_vector));
+    glm::vec3 right = glm::cross(fwd, glm::vec3(0.0f, 1.0f, 0.0f));
+    if (glm::length(right) < 1e-4f)
+        return;
+    right = glm::normalize(right);
+    glm::vec3 up = glm::cross(right, fwd);
+
+    struct P
+    {
+        glm::vec3 pos;
+        float tam, alpha, prof;
+    };
+    std::vector<P> ps;
+    ps.reserve(N);
+    const glm::vec3 base = g_FogueiraPos + glm::vec3(0.0f, 2.6f * FOGUEIRA_ESCALA, 0.0f);
+    const glm::vec3 cam3(camera.position_c);
+
+    for (int i = 0; i < N; ++i)
+    {
+        float rx = frac(sinf(i * 12.9898f) * 43758.5453f);
+        float rz = frac(sinf(i * 78.2330f) * 12345.6789f);
+        float rs = frac(sinf(i * 39.3460f) * 98765.4321f);
+        float u = frac(t / VIDA + i / (float)N);
+
+        float espalha = 0.6f + u * 16.0f; // abre conforme sobe
+        glm::vec3 pos = base + glm::vec3((rx - 0.5f) * 2.0f * espalha + DERIVA.x * u * u + sinf(t * 0.35f + i) * 5.0f * u,
+                                         u * ALTURA,
+                                         (rz - 0.5f) * 2.0f * espalha + DERIVA.y * u * u + cosf(t * 0.30f + i * 1.7f) * 5.0f * u);
+
+        float sm = u * u * (3.0f - 2.0f * u);
+        float tam = (TAM_BASE + (TAM_TOPO - TAM_BASE) * std::pow(u, 0.75f)) * (0.8f + 0.4f * rs);
+        // fraca na base, densa no meio, some devagar no topo
+        float sobe = std::min(1.0f, u / 0.45f);
+        sobe = sobe * sobe * (3.0f - 2.0f * sobe);
+        float some = std::min(1.0f, std::max(0.0f, (u - 0.72f) / 0.28f));
+        some = some * some * (3.0f - 2.0f * some);
+        float alpha = (0.05f + 0.30f * sobe) * (1.0f - some);
+        (void)sm;
+        ps.push_back({pos, tam, alpha, glm::dot(pos - cam3, fwd)});
+    }
+    std::sort(ps.begin(), ps.end(), [](const P &a, const P &b)
+              { return a.prof > b.prof; }); // do mais longe para o mais perto
+
+    glUseProgram(g_GpuProgramID);
+    GLboolean blendAntes = glIsEnabled(GL_BLEND);
+    GLboolean cullAntes = glIsEnabled(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    glUniform1i(g_object_id_uniform, SMOKE);
+
+    for (const P &p : ps)
+    {
+        if (p.alpha < 0.004f || p.prof < 0.5f)
+            continue;
+        // "box" vai de y=0 a y=1 e e fino em z: vira um quadrado voltado para a camera
+        glm::mat4 m(1.0f);
+        m[0] = glm::vec4(right * p.tam, 0.0f);
+        m[1] = glm::vec4(up * p.tam, 0.0f);
+        m[2] = glm::vec4(fwd * 0.01f, 0.0f);
+        m[3] = glm::vec4(p.pos - up * (0.5f * p.tam), 1.0f);
+        glUniform1f(g_wind_alpha_uniform, p.alpha);
+        glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(m));
+        DrawVirtualObject("box");
+    }
+
+    glDepthMask(GL_TRUE);
+    if (cullAntes)
+        glEnable(GL_CULL_FACE);
+    if (!blendAntes)
+        glDisable(GL_BLEND);
+}
+
 // Coloca (ou recoloca) mochilas, macas e kits no mapa. Chamada no inicio e a cada "Novo jogo".
 static void PopularItensDoMundo()
 {
@@ -1029,6 +1134,7 @@ static void ReiniciarJogo()
     g_CameraPhi = 0.0f;
     g_MsgTempo = 0.0f;
     g_TempoMorte = 0.0f;
+    g_TempoVitoria = 0.0f;
     g_QuedaParaFrente = false;
     hudVida.reiniciar();
     PopularItensDoMundo();
@@ -1068,10 +1174,29 @@ static void IniciarMorte(GLFWwindow *window)
     DefinirEstado(window, EstadoJogo::Morto);
 }
 
+// Chegou na fogueira: o personagem se vira de costas para ela (a fogueira fica atras dele) e a
+// camera passa para a frente dele, olhando para ele.
+static void IniciarVitoria(GLFWwindow *window)
+{
+    g_VitoriaCamIni = glm::vec3(camera.position_c);
+    g_VitoriaLookIni = glm::vec3(camera.lookat_l);
+    g_TempoVitoria = 0.0f;
+    menuMochila.fechar();
+    player.escalando = false;
+    player.impulsoX = 0.0f;
+    player.impulsoZ = 0.0f;
+    float dx = player.posX - g_FogueiraPos.x, dz = player.posZ - g_FogueiraPos.z;
+    if (dx * dx + dz * dz > 0.01f)
+        g_CameraTheta = atan2f(dx, dz); // olha para longe da fogueira
+    DefinirEstado(window, EstadoJogo::Vitoria);
+}
+
 static MenuUI *MenuAtual() { return gameUI.menuDe(g_Estado); }
 
 static bool MenuVisivel()
 {
+    if (g_Estado == EstadoJogo::Vitoria)
+        return g_TempoVitoria >= TEMPO_MENU_VITORIA;
     if (g_Estado == EstadoJogo::Morto)
         return g_TempoMorte >= TEMPO_MENU_MORTE;
     return MenuAtual() != nullptr;
@@ -1448,7 +1573,10 @@ int main(int argc, char *argv[])
             IniciarMorte(window);
         if (g_Estado == EstadoJogo::Morto)
             g_TempoMorte += deltaT;
+        if (g_Estado == EstadoJogo::Vitoria)
+            g_TempoVitoria += deltaT;
         const bool modoMorte = (g_Estado == EstadoJogo::Morto);
+        const bool modoVitoria = (g_Estado == EstadoJogo::Vitoria);
 
         // Menu inicial: nada de terreno nem personagem, so a imagem de fundo e os botoes.
         // (pula sombras, cenario e agua; tambem deixa o menu bem mais leve)
@@ -1564,6 +1692,28 @@ int main(int argc, char *argv[])
             view = Matrix_Camera_View(camera.position_c, camera.view_vector, camera.up_vector);
         }
 
+        // Camera da vitoria: vai para a frente do personagem e olha para ele
+        if (modoVitoria)
+        {
+            float tc = std::min(1.0f, g_TempoVitoria / 1.6f);
+            tc = tc * tc * (3.0f - 2.0f * tc);
+
+            glm::vec3 frente(sinf(g_CameraTheta), 0.0f, cosf(g_CameraTheta));
+            glm::vec3 alvo(player.posX, player.posY + 3.0f, player.posZ);
+            float dist = 8.0f;
+            while (dist > 2.5f && CameraPointInsideSolid(alvo + frente * dist + glm::vec3(0.0f, 1.0f, 0.0f), 0.4f))
+                dist -= 0.5f; // rocha no caminho: aproxima
+            glm::vec3 olhoFim = alvo + frente * dist + glm::vec3(0.0f, 1.0f, 0.0f);
+
+            glm::vec3 olho = g_VitoriaCamIni + (olhoFim - g_VitoriaCamIni) * tc;
+            glm::vec3 mira = g_VitoriaLookIni + (alvo - g_VitoriaLookIni) * tc;
+            camera.position_c = glm::vec4(olho, 1.0f);
+            camera.lookat_l = glm::vec4(mira, 1.0f);
+            camera.view_vector = glm::vec4(mira - olho, 0.0f);
+            camera.up_vector = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+            view = Matrix_Camera_View(camera.position_c, camera.view_vector, camera.up_vector);
+        }
+
         // PASSO 1: mapa de sombra (câmera ortográfica no Sol)
         glm::mat4 lightVP;
         {
@@ -1664,7 +1814,7 @@ int main(int argc, char *argv[])
 
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_personagem));
 
-        if (!camera.isPrimeiraPessoa || modoMorte)
+        if (!camera.isPrimeiraPessoa || modoMorte || modoVitoria)
         {
             glUniform1i(g_object_id_uniform, CHARACTER_BODY);
             DrawVirtualObject("the_peakchar_body");
@@ -1770,7 +1920,7 @@ int main(int argc, char *argv[])
             glm::mat4 modelMochila;
             if (mochila.estado == Backpack::Estado::Ground)
                 modelMochila = mochila.modeloNoChao();
-            else if (!camera.isPrimeiraPessoa || modoMorte)
+            else if (!camera.isPrimeiraPessoa || modoMorte || modoVitoria)
                 modelMochila = mochila.modeloEquipada(model_personagem);
             else
                 desenhaMochila = false;
@@ -1833,7 +1983,9 @@ int main(int argc, char *argv[])
                 glDisable(GL_BLEND);
         }
 
-        DrawWindStreaks(vento, player);
+        DesenharFumacaFogueira(tempoAtual); // por ultimo: translucida
+        if (!modoVitoria)
+            DrawWindStreaks(vento, player);
 
         if (g_Estado == EstadoJogo::Jogando)
         {
@@ -1849,6 +2001,9 @@ int main(int argc, char *argv[])
                 else if (alvoDica == 2)
                     dica = "[F] Pegar Kit de Socorro";
             }
+            // Fogueira ao alcance: F encerra o jogo com a vitoria
+            if (dica.empty() && !menuMochila.aberto && player.isNoChao && !player.escalando && PertoDaFogueira())
+                dica = "[F] Descansar na Fogueira";
             // Mochila no chao ao alcance: mesma dica das macas (F abre a roda da mochila)
             if (dica.empty() && !menuMochila.aberto && player.isNoChao && !player.escalando &&
                 mochila.estado != Backpack::Estado::Equipped)
@@ -1872,7 +2027,8 @@ int main(int argc, char *argv[])
         }
 
         // Menu inicial / pausa / tela de morte (por cima de tudo)
-        gameUI.desenhar(window, hudVida, g_Estado, g_TempoMorte, g_CausaMorte);
+        gameUI.desenhar(window, hudVida, g_Estado,
+                        g_Estado == EstadoJogo::Vitoria ? g_TempoVitoria : g_TempoMorte, g_CausaMorte);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -4187,9 +4343,14 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
             }
             else if (player.isNoChao)
             {
-                SelecionarMochilaPerto(); // se há outra mochila mais perto, ela vira a "mochila" atual
-                if (mochila.jogadorPerto(player.posX, player.posY, player.posZ))
-                    menuMochila.abrir(true, mochila.availableSlots);
+                if (PertoDaFogueira())
+                    IniciarVitoria(window); // chegou na fogueira: tela de vitoria
+                else
+                {
+                    SelecionarMochilaPerto(); // se há outra mochila mais perto, ela vira a "mochila" atual
+                    if (mochila.jogadorPerto(player.posX, player.posY, player.posZ))
+                        menuMochila.abrir(true, mochila.availableSlots);
+                }
             }
         }
     }

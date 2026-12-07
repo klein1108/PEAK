@@ -39,6 +39,7 @@ uniform mat4 projection;
 #define PALM_LEAF 17
 #define MEDKIT 18
 #define FOGUEIRA 19
+#define SMOKE 20
 
 
 uniform int object_id;
@@ -117,6 +118,17 @@ float ShadowFactor(vec4 pw, vec3 N)
 
 void main()
 {
+
+    if (object_id == SMOKE)
+    {
+        // fumaca: disco com borda suave (texcoords 0..1 da face do quadrado); alpha vem de wind_alpha
+        float d = length(texcoords * 2.0 - 1.0);
+        float a = wind_alpha * (1.0 - smoothstep(0.30, 1.0, d));
+        if (a < 0.003)
+            discard;
+        color = vec4(0.74, 0.74, 0.77, a);
+        return;
+    }
 
     if (object_id == WIND)
     {
