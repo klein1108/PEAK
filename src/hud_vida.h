@@ -4,8 +4,12 @@
 #include <cmath>
 #include <cstdio>
 
+#include <cstdio>
+
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
+
+#include <stb_image.h>
 
 #include "health.h"
 
@@ -48,6 +52,12 @@ public:
     uClip = glGetUniformLocation(prog, "uClip");
     uClipRadius = glGetUniformLocation(prog, "uClipRadius");
     uStripe = glGetUniformLocation(prog, "uStripe");
+    uSprite = glGetUniformLocation(prog, "uSprite");
+
+    // O sampler dos sprites fica sempre na unidade de textura 8 (0..7 sao da cena 3D)
+    glUseProgram(prog);
+    glUniform1i(uSprite, 8);
+    glUseProgram(0);
 
     // Quad unitário (triangle strip)
     const float v[] = {0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 1.f, 1.f};
@@ -176,6 +186,63 @@ public:
       glDisable(GL_BLEND);
   }
 
+  // Recomeca a animacao das faixas da barra (usado em "Novo jogo")
+  void reiniciar() { iniciado = false; }
+
+  // ---- Sprites (PNG com transparencia) ----
+  struct Sprite
+  {
+    GLuint id = 0;
+    int w = 0, h = 0;
+    bool ok() const { return id != 0; }
+  };
+
+  // Carrega um PNG/JPG como textura RGBA (pixel art: ampliacao sem borrar). Devolve Sprite vazio se falhar.
+  Sprite carregarSprite(const char *arquivo)
+  {
+    Sprite sp;
+    int w = 0, h = 0, canais = 0;
+    stbi_set_flip_vertically_on_load(true);
+    unsigned char *dados = stbi_load(arquivo, &w, &h, &canais, 4);
+    if (!dados)
+    {
+      std::fprintf(stderr, "AVISO: sprite \"%s\" nao carregou\n", arquivo);
+      return sp;
+    }
+    GLint ativa = GL_TEXTURE0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &ativa);
+    glGenTextures(1, &sp.id);
+    glActiveTexture(GL_TEXTURE8);
+    glBindTexture(GL_TEXTURE_2D, sp.id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, dados);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glActiveTexture((GLenum)ativa);
+    stbi_image_free(dados);
+    sp.w = w;
+    sp.h = h;
+    return sp;
+  }
+
+  // Desenha o sprite dentro da caixa (x, y, w, h) em px, mantendo a proporcao e centralizado.
+  // Chamar entre iniciarDesenho() e finalizarDesenho().
+  void sprite(const Sprite &sp, float x, float y, float w, float h, float alpha = 1.0f)
+  {
+    if (!sp.ok())
+      return;
+    float k = std::fmin(w / sp.w, h / sp.h);
+    float dw = sp.w * k, dh = sp.h * k;
+    const float branco[3] = {1.0f, 1.0f, 1.0f};
+    glActiveTexture(GL_TEXTURE8);
+    glBindTexture(GL_TEXTURE_2D, sp.id);
+    quad({x + (w - dw) * 0.5f, y + (h - dh) * 0.5f, dw, dh}, 20, branco, branco, 0.0f, 0.0f, branco,
+         {0, 0, 0, 0}, 0.0f, 0.0f, alpha);
+  }
+
   // ---- API genérica de retângulos arredondados (usada por hud_itens.h) ----
   // iniciarDesenho() prepara o estado e devolve false se não der para desenhar;
   // depois chame retangulo() quantas vezes quiser e termine com finalizarDesenho().
@@ -189,6 +256,7 @@ public:
     sCull = glIsEnabled(GL_CULL_FACE);
     sBlend = glIsEnabled(GL_BLEND);
     glGetIntegerv(GL_CURRENT_PROGRAM, &sProg);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &sTex);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
@@ -207,6 +275,7 @@ public:
 
   void finalizarDesenho()
   {
+    glActiveTexture((GLenum)sTex);
     glBindVertexArray(0);
     glUseProgram(sProg);
     if (sDepth)
@@ -220,6 +289,7 @@ public:
 private:
   GLboolean sDepth = GL_FALSE, sCull = GL_FALSE, sBlend = GL_FALSE;
   GLint sProg = 0;
+  GLint sTex = GL_TEXTURE0;
 
   struct Rect
   {
@@ -228,7 +298,7 @@ private:
 
   GLuint prog = 0, vao = 0, vbo = 0;
   GLint uRect = -1, uViewport = -1, uColor = -1, uColor2 = -1, uMode = -1, uRadius = -1,
-        uBorder = -1, uBorderColor = -1, uClip = -1, uClipRadius = -1, uStripe = -1;
+        uBorder = -1, uBorderColor = -1, uClip = -1, uClipRadius = -1, uStripe = -1, uSprite = -1;
 
   bool iniciado = false;
   float dPeso = 0, dFome = 0, dDano = 0, dGasta = 0;
@@ -314,13 +384,14 @@ out vec4 FragColor;
 uniform vec4  uRect;
 uniform vec4  uColor;
 uniform vec4  uColor2;
-uniform int   uMode;        // 0 sólido, 1 listrado, 10 peso, 11 fome, 12 caveira, 13 raio
+uniform int   uMode;        // 0 sólido, 1 listrado, 10 peso, 11 fome, 12 caveira, 13 raio, 20 sprite
 uniform float uRadius;
 uniform float uBorder;
 uniform vec4  uBorderColor;
 uniform vec4  uClip;        // retângulo de recorte (w == 0 desliga)
 uniform float uClipRadius;
 uniform float uStripe;      // largura de cada listra em px
+uniform sampler2D uSprite;  // textura dos sprites (modo 20)
 
 float dot2(vec2 v) { return dot(v, v); }
 
@@ -417,6 +488,15 @@ void main()
     }
 
     vec2 local = frag - uRect.xy;
+
+    // Sprite (PNG com alpha): amostra a textura em todo o retangulo
+    if (uMode == 20)
+    {
+        vec4 t = texture(uSprite, local / uRect.zw);
+        if (t.a * uColor.a < 0.01) discard;
+        FragColor = vec4(t.rgb * uColor.rgb, t.a * uColor.a);
+        return;
+    }
 
     if (uMode < 10)
     {

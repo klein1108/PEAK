@@ -8,6 +8,8 @@
 #include <string>
 
 #include "backpack.h"
+#include "food.h"
+#include "medkit.h"
 #include "hand_itens.h"
 #include "hud_vida.h"
 
@@ -95,6 +97,24 @@ struct MenuMochila
 class HudItens
 {
 public:
+  // Sprites dos itens (pixel art). Itens sem sprite continuam com a bolinha colorida.
+  HudVida::Sprite spriteMaca, spriteKit;
+
+  void carregarSprites(HudVida &hud)
+  {
+    spriteMaca = hud.carregarSprite("../../data/pixel_apple.png");
+    spriteKit = hud.carregarSprite("../../data/pixel_medkit.png");
+  }
+
+  const HudVida::Sprite *spriteDe(const Item &it) const
+  {
+    if (it.id == ITEM_MACA && spriteMaca.ok())
+      return &spriteMaca;
+    if (it.id == ITEM_KIT && spriteKit.ok())
+      return &spriteKit;
+    return nullptr;
+  }
+
   void desenhar(GLFWwindow *window, HudVida &hud, const HandItens &maos,
                 const Backpack &mochila, const MenuMochila &menu,
                 const std::string &dica = "", const std::string &mensagem = "")
@@ -151,14 +171,23 @@ public:
         txt = itp->nome;
       }
       hud.retangulo(x, y, w, w, sel ? branco : bege, 14.0f * s, 3.0f * s, preto, sel ? 1.0f : 0.78f);
-      if (itp)
+      const HudVida::Sprite *sp = itp ? spriteDe(*itp) : nullptr;
+      if (sp)
+      {
+        // sprite no alto do slot, nome embaixo
+        hud.sprite(*sp, x + w * 0.12f, y + w * 0.30f, w * 0.76f, w * 0.62f);
+      }
+      else if (itp)
       {
         glm::vec3 c = corItem(*itp);
         float cor[3] = {c.x, c.y, c.z};
         float r = 9.0f * s;
         hud.retangulo(x + w * 0.5f - r, y + w - 26.0f * s, 2 * r, 2 * r, cor, r, 2.5f * s, preto, 1.0f);
       }
-      txtPx(txt, x + w * 0.5f, y + w * 0.42f, w * 0.9f);
+      if (sp)
+        txtPx(txt, x + w * 0.5f, y + w * 0.17f, w * 0.9f, 0.75f);
+      else
+        txtPx(txt, x + w * 0.5f, y + w * 0.42f, w * 0.9f);
       txtPx(std::to_string(k + 1), x + w * 0.5f, y - 20.0f * s, w);
       x -= gap;
     }
@@ -218,7 +247,12 @@ public:
         float w = sel ? 103.0f : 92.0f;
         caixa(ox, oy - 3, w + 12, w + 12, preto, 20, 0, 0.45f);
         caixa(ox, oy, w, w, sel ? amarelo : bege, 16, 3.5f);
-        if (it && !it->vazio())
+        const HudVida::Sprite *sp = (it && !it->vazio()) ? spriteDe(*it) : nullptr;
+        if (sp)
+        {
+          hud.sprite(*sp, cxR + (ox - w * 0.36f) * s, cyR + (oy - w * 0.20f) * s, w * 0.72f * s, w * 0.58f * s);
+        }
+        else if (it && !it->vazio())
         {
           glm::vec3 c = corItem(*it);
           float cor[3] = {c.x, c.y, c.z};
@@ -229,9 +263,14 @@ public:
           caixa(ox - w * 0.5f + 4, oy + w * 0.5f - 4, 28, 28, branco, 14, 2.5f);
           txt(std::to_string(numero), ox - w * 0.5f + 4, oy + w * 0.5f - 4, 24);
         }
-        txt(nome, ox, oy - 2, w * 0.9f);
-        if (!sub.empty())
-          txt(sub, ox, oy - w * 0.26f, w * 0.9f, 0.8f);
+        if (sp)
+          txt(nome, ox, oy - w * 0.32f, w * 0.9f, 0.8f); // com sprite o peso fica so no cartao
+        else
+        {
+          txt(nome, ox, oy - 2, w * 0.9f);
+          if (!sub.empty())
+            txt(sub, ox, oy - w * 0.26f, w * 0.9f, 0.8f);
+        }
       };
 
       for (int i = 0; i < menu.numSlots; ++i)

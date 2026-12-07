@@ -1799,3 +1799,64 @@ Alteração no arquivo
 > medkit.h
 > backpack.h
 > hud_itens.h
+
+
+# PROMPT 13
+Já existem o HUD de jogo, os menus (inicial, pausa e morte, em game_ui.h com `EstadoJogo`, `MenuUI` e `GameUI`) e a tela de morte com o corpo tombando.
+Quero que você aplique as alterações abaixo SEM mexer no HUD durante o jogo, na pausa nem na tela de morte.
+Entregue apenas os arquivos alterados, completos, sem mexer em hud_vida.h.
+
+# RESPOSTAA
+ 1. Performance: demora para iniciar novo jogo e voltar ao menu
+Diagnóstico: `ReiniciarJogo()` chama `PopularItensDoMundo()` de forma síncrona, tanto em NovoJogo quanto em TelaInicial.
+Essa função chama `EscolherPontoNoProp` (800 amostras × 2 passes por prop, cada uma com até 33 chamadas a `SuperficieMaisAlta`, que testa raios contra os triângulos das rochas) para as maçãs e para os 8 kits.
+
+Correção (em main.cpp):
+- Adicione o parâmetro `int amostras = 800` a `EscolherPontoNoProp` e use-o no laço no lugar do 800 fixo.
+- Crie `g_PontosMaca` e `g_PontosKit` (`std::vector<std::vector<glm::vec3>>`, indexados por prop).
+- Crie `PrecalcularPontos(raioMaca, raioKit)`:
+  - guarda 4 variantes por prop, chamando `EscolherPontoNoProp` com lista `evitar` vazia, `amostras = 150`, altura mínima 12 para maçãs e 3 para kits;
+  - pula props do tipo `COLLIDER_ONLY`;
+  - usa `std::mt19937` com seed fixa.
+- Crie `SortearDoCache(cand, rng, evitar, distEvitar, out)`, que embaralha os candidatos e devolve o primeiro que não esteja a menos de `distEvitar` de algum ponto de `evitar` (mesmo teste de horizontal e de altura < 3 m do original).
+- Em `PopularItensDoMundo`, chame `PrecalcularPontos` uma única vez (`static bool pontosProntos`), logo depois de calcular `raioMaca`. Use `sistemaKits.formas.empty() ? 0.0f : sistemaKits.raio` como raio dos kits.
+- Troque as duas chamadas de `EscolherPontoNoProp` por `SortearDoCache` (maçãs com distEvitar 2.0 e kits com 3.0).
+- Em `ReiniciarJogo`, meça o tempo com `glfwGetTime` e imprima `"ReiniciarJogo: %.0f ms"` em stderr (medição temporária).
+
+ 2. Bug de movimento: personagem fica travado deslizando após pular ou dar dash de lugar alto
+Causas encontradas em character.h:
+- Em ladeira, a gravidade da inclinação vence o atrito, e a condição de parada exigia `incl < atritoTropeco`. O personagem deslizava e acelerava por até 8 s sem controle.
+- Em terreno irregular, o jogador perde contato por um frame, `iniciarQueda()` roda, e `aterrissar()` é chamada de novo. Cada pouso reiniciava o tropeço, somava energia ladeira abaixo (`impacto * 0.35`) e estendia `tempoTropecoMin`.
+
+Correções:
+- Novos parâmetros: `alturaQuicada = 3.0f` e `rampaAtrito = 2.0f`.
+- Em `atualizarTropeco`:
+  - calcule `extra = max(0, tempoTropeco - tempoTropecoMin)`;
+  - use `atrito = atritoTropeco * (1 + rampaAtrito * extra) * G * chaoNY * deltaT`;
+  - a condição de parada passa a ser `v < 0.8f && tempoTropeco >= tempoTropecoMin`, sem depender da inclinação;
+  - o teto passa a ser `tempoTropeco > tempoTropecoMin + 4.0f`, no lugar de 8 s.
+- Em `aterrissar`, logo depois de `ultimaAlturaQueda = h`: se `tropecando && h < alturaQuicada`, faça `tropecoX = arX * 0.9f`, `tropecoZ = arZ * 0.9f`, atualize `ultimaVelX/Z` e retorne `dano`, sem reiniciar o tropeço.
+
+3. Calibração da queda interativa
+Valores finais:
+- `limiarTropeco = 8.0f`. De 8 a 25 m ele só tropeça, sem dano e sem giro. Um dash comum não ativa o tropeço.
+- `alturaSegura = 25.0f`. Dano comum a partir de 25 m (`danoPorMetro` continua 3.5).
+- `alturaArremessoForte = 35.0f` e `alturaGiro = 35.0f`. Dano com arremesso, cambalhota e ricochete a partir de 35 m, inclusive em queda reta.
+- Os demais parâmetros ficam como estavam. Se a cambalhota parecer rara, os ajustes são `giroVel` e `fatorArremesso`.
+
+4. Fundo da tela do menu inicial
+Requisitos:
+- Mostrar apenas a imagem `data/menuinicial.png` (caminho `../../data/menuinicial.png`) e os botões. Nada de personagem nem terreno.
+- A imagem deve preencher a tela inteira mantendo a proporção e cortando o excesso (tipo "cover"), com ampliação suave.
+- NÃO alterar o HUD de jogo, a pausa, a tela de morte nem hud_vida.h.
+
+Implementação:
+- Em game_ui.h:
+  - adicione o membro `HudVida::Sprite fundoMenu` e o método `carregarFundo(HudVida&)`;
+  - ele chama `hud.carregarSprite("../../data/menuinicial.png")` e depois, só para essa textura, faz `glActiveTexture(GL_TEXTURE8)`, `glBindTexture` e `glTexParameteri(..., GL_TEXTURE_MAG_FILTER, GL_LINEAR)`, restaurando a unidade ativa;
+  - em `desenhar`, no ramo `MenuInicial`, substitua o `fundo(preto, 0.55f)` por: se `fundoMenu.ok()`, calcule `k = max(fbw/w, fbh/h)`, `bw = w*k`, `bh = h*k` e chame `hud.sprite(fundoMenu, (fbw-bw)/2, (fbh-bh)/2, bw, bh)` (assim o `sprite` existente, que encaixa a imagem inteira, passa a cobrir a tela); senão, `fundo(preto, 1.0f)`;
+  - o título, os botões e os textos continuam por cima, como antes.
+- Em main.cpp:
+  - chame `gameUI.carregarFundo(hudVida)` logo depois de `hudItens.carregarSprites(hudVida)`;
+  - no loop, depois de `const bool modoMorte = ...`, se `g_Estado == EstadoJogo::MenuInicial`: faça `glViewport` com o framebuffer, `glClearColor(0,0,0,1)`, `glClear` (cor e profundidade), `gameUI.desenhar(window, hudVida, g_Estado, g_TempoMorte, g_CausaMorte)`, `glfwSwapBuffers`, `glfwPollEvents` e `continue`. Isso pula sombras, cenário e água, e o menu fica mais leve.
+

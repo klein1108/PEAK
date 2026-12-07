@@ -58,9 +58,11 @@ public:
   // --- ajustes (mexa aqui para calibrar o "peso" da queda) ---
   float multiplicadorQueda = 1.3f;      // gravidade extra só quando está descendo (queda mais "pesada")
   float velocidadeTerminal = -55.0f;    // velocidade máxima de queda (m/s)
-  float alturaSegura = 30.0f;           // altura mínima de queda para começar a dar dano
+  float alturaSegura = 25.0f;           // altura mínima de queda para começar a dar dano (queda comum)
   float danoPorMetro = 3.5f;            // pontos de dano por metro ACIMA da altura mínima
-  float limiarTropeco = 5.0f;           // queda a partir desta altura faz o personagem tropeçar
+  float limiarTropeco = 8.0f;           // queda a partir desta altura faz o personagem tropeçar
+  float alturaQuicada = 3.0f;           // durante um tropeço, quedas menores que isto são só "quicadas" (não reiniciam o tropeço)
+  float rampaAtrito = 2.0f;             // depois do tempo mínimo de atordoamento o atrito cresce nesta taxa (1/s), para o deslize sempre acabar
   float atritoTropeco = 0.3f;           // coef. de atrito do tropeço (menor = desliza mais longe)
   float restituicaoParede = 0.35f;      // quanto do momentum volta ao bater em parede (0 = para seco)
   float velImpactoParede = 10.0f;       // batida em parede acima disto (tropeçando) causa dano
@@ -68,8 +70,8 @@ public:
   float velocidadeArremessoMax = 30.0f; // limite da velocidade do arremesso (m/s)
   float ricochete = 0.22f;              // fração do impacto que vira quique vertical
   float impactoMinRicochete = 14.0f;    // impacto (m/s) mínimo para quicar
-  float alturaArremessoForte = 50.0f;   // a partir desta queda ele é SEMPRE arremessado (mesmo caindo reto)
-  float alturaGiro = 50.0f;             // a partir desta queda o corpo gira (cambalhota)
+  float alturaArremessoForte = 35.0f;   // a partir desta queda ele é SEMPRE arremessado (mesmo caindo reto)
+  float alturaGiro = 35.0f;             // a partir desta queda o corpo gira (cambalhota)
   float anguloOlhar = 0.0f;             // para onde ele olha (yaw da câmera); o jogo atualiza todo frame
 
   // giro visual do corpo ao tropeçar (o jogo aplica na matriz do personagem)
@@ -267,7 +269,9 @@ public:
 
     // atrito de Coulomb: só vence ladeiras menos inclinadas que atan(atritoTropeco)
     float v = std::sqrt(tropecoX * tropecoX + tropecoZ * tropecoZ);
-    float atrito = atritoTropeco * G * chaoNY * deltaT;
+    // passado o atordoamento mínimo, o atrito aumenta com o tempo: em ladeira o deslize não dura para sempre
+    float extra = std::max(0.0f, tempoTropeco - tempoTropecoMin);
+    float atrito = atritoTropeco * (1.0f + rampaAtrito * extra) * G * chaoNY * deltaT;
     if (v > atrito)
     {
       float k = (v - atrito) / v;
@@ -287,8 +291,8 @@ public:
     ultimaVelZ = tropecoZ;
 
     v = std::sqrt(tropecoX * tropecoX + tropecoZ * tropecoZ);
-    bool parou = v < 0.8f && incl < atritoTropeco && tempoTropeco >= tempoTropecoMin;
-    if (parou || tempoTropeco > 8.0f)
+    bool parou = v < 0.8f && tempoTropeco >= tempoTropecoMin;
+    if (parou || tempoTropeco > tempoTropecoMin + 4.0f)
     {
       tropecando = false;
       tropecoX = tropecoZ = 0.0f;
@@ -373,6 +377,17 @@ private:
     if (dano > 0.0f)
       vida.aplicarDano(dano);
     ultimaAlturaQueda = h;
+
+    // Já está tropeçando e só deu uma quicada (terreno irregular / ricochete): continua o deslize como estava.
+    // Antes, cada pouso reiniciava o tropeço: somava energia ladeira abaixo e estendia o tempo travado.
+    if (tropecando && h < alturaQuicada)
+    {
+      tropecoX = arX * 0.9f;
+      tropecoZ = arZ * 0.9f;
+      ultimaVelX = tropecoX;
+      ultimaVelZ = tropecoZ;
+      return dano;
+    }
 
     float incl = std::sqrt(chaoNX * chaoNX + chaoNZ * chaoNZ);
     bool ladeira = incl > 0.3f && h >= 3.5f;

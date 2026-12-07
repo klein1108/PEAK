@@ -34,6 +34,7 @@
 #include "health.h"
 #include "hud_vida.h"
 #include "hud_itens.h"
+#include "game_ui.h"
 #include "camera.h"
 #include "wind.h"
 
@@ -108,6 +109,9 @@
 
 #define CLIMB_REACH 0.6f
 #define MOUSE_SENS 0.0015f
+
+// Morte: quanto o corpo sobe ao deitar (compensa a espessura do tronco; ajuste se afundar/flutuar no chao)
+#define ALTURA_DEITADO 0.45f
 
 struct ObjModel
 {
@@ -578,6 +582,14 @@ Health vida;
 
 HudVida hudVida;
 
+// ---------------- Estado do jogo (menu inicial / jogando / pausa / morte) ----------------
+GameUI gameUI;
+EstadoJogo g_Estado = EstadoJogo::MenuInicial;
+float g_TempoMorte = 0.0f;      // segundos desde a morte
+std::string g_CausaMorte;       // texto mostrado na tela de morte
+bool g_QuedaParaFrente = false; // true: cai de bruços (quando esta com a mochila nas costas)
+bool g_ResetMouse = true;       // o proximo evento do mouse so reinicia o "ultimo ponto" (evita pulo da camera)
+
 Camera camera;
 
 SistemaMacas sistemaMacas;
@@ -671,7 +683,7 @@ static SuperficieHit SuperficieMaisAlta(float x, float z)
 // num raio "raio", precisa ser do mesmo prop e plano. Pontas finas não passam no teste e o
 // prop fica sem maçã. Evita pontos perto de "evitar".
 static bool EscolherPontoNoProp(int prop, std::mt19937 &rng, const std::vector<glm::vec3> &evitar,
-                                float distEvitar, float alturaMin, float raio, glm::vec3 &out)
+                                float distEvitar, float alturaMin, float raio, glm::vec3 &out, int amostras = 800)
 {
     float x0, x1, z0, z1;
     if (prop < (int)g_Rocks.size())
@@ -708,7 +720,7 @@ static bool EscolherPontoNoProp(int prop, std::mt19937 &rng, const std::vector<g
         bool achou = false;
         glm::vec3 melhor(0.0f);
 
-        for (int k = 0; k < 800; ++k)
+        for (int k = 0; k < amostras; ++k)
         {
             float x = x0 + raio + u(rng) * (x1 - x0 - 2.0f * raio);
             float z = z0 + raio + u(rng) * (z1 - z0 - 2.0f * raio);
@@ -815,6 +827,277 @@ void DrawShadowCasters(const glm::mat4 &modelPersonagem)
     DrawVirtualObject("the_peakchar_hat");
 }
 
+// Cache de pontos candidatos (calculado uma vez): evita refazer milhares de raios a cada "Novo jogo".
+static std::vector<std::vector<glm::vec3>> g_PontosMaca, g_PontosKit; // [prop] -> candidatos
+
+static void PrecalcularPontos(float raioMaca, float raioKit)
+{
+    const int total = (int)(g_Rocks.size() + g_Boxes.size());
+    g_PontosMaca.assign(total, {});
+    g_PontosKit.assign(total, {});
+    std::mt19937 rng(12345);
+    const std::vector<glm::vec3> nada;
+    for (int prop = 0; prop < total; ++prop)
+    {
+        if (prop >= (int)g_Rocks.size() && g_Boxes[prop - g_Rocks.size()].type == COLLIDER_ONLY)
+            continue;
+        for (int v = 0; v < 4; ++v) // 4 variantes por prop, para manter alguma aleatoriedade
+        {
+            glm::vec3 p;
+            if (EscolherPontoNoProp(prop, rng, nada, 0.0f, 12.0f, raioMaca, p, 150))
+                g_PontosMaca[prop].push_back(p);
+            if (raioKit > 0.0f && EscolherPontoNoProp(prop, rng, nada, 0.0f, 3.0f, raioKit, p, 150))
+                g_PontosKit[prop].push_back(p);
+        }
+    }
+}
+
+static bool SortearDoCache(const std::vector<glm::vec3> &cand, std::mt19937 &rng,
+                           const std::vector<glm::vec3> &evitar, float distEvitar, glm::vec3 &out)
+{
+    std::vector<glm::vec3> c = cand;
+    std::shuffle(c.begin(), c.end(), rng);
+    for (const glm::vec3 &p : c)
+    {
+        bool ok = true;
+        for (const glm::vec3 &v : evitar)
+            if (std::hypot(v.x - p.x, v.z - p.z) < distEvitar && std::fabs(v.y - p.y) < 3.0f)
+            {
+                ok = false;
+                break;
+            }
+        if (ok)
+        {
+            out = p;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Coloca (ou recoloca) mochilas, macas e kits no mapa. Chamada no inicio e a cada "Novo jogo".
+static void PopularItensDoMundo()
+{
+    mochila = Backpack();
+    mochilasExtras.clear();
+
+    // ---- 3 mochilas no mapa, todas sobre props (caixas altas), nunca no chão base ----
+    {
+        // (x, z) do centro de cada caixa escolhida; o y vem da superfície mais alta ali.
+        const glm::vec2 spotsMochila[3] = {{-0.3f, -140.0f}, {-31.0f, 43.0f}, {36.0f, 64.0f}};
+        mochilasExtras.clear();
+        for (int i = 0; i < 3; ++i)
+        {
+            SuperficieHit h = SuperficieMaisAlta(spotsMochila[i].x, spotsMochila[i].y);
+            if (!h.ok)
+                fprintf(stderr, "AVISO: sem superficie na mochila %d (%.1f, %.1f)\n", i, spotsMochila[i].x, spotsMochila[i].y);
+            glm::vec3 p(spotsMochila[i].x, h.ok ? h.y : 20.0f, spotsMochila[i].y);
+            if (i == 0)
+                mochila.colocarNoChao(p);
+            else
+            {
+                Backpack extra;
+                extra.colocarNoChao(p);
+                mochilasExtras.push_back(extra);
+            }
+        }
+    }
+
+    // ---- Uma maçã sobre cada prop de terreno (rochas e caixas), em alturas diferentes ----
+    {
+        const float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
+        const float CHANCE_MACA = 0.65f; // chance de cada prop receber maçã (1.0 = todos)
+        const float ALTURA_MIN = 12.0f;  // só props altos ganham maçã (nada perto do chão base)
+        // raio livre exigido ao redor da maçã (meia-largura do modelo + folga); mínimo de 1 m
+        const SceneObject &ap = g_VirtualScene["apple_whole"];
+        // alcance máximo do modelo a partir da origem (a maçã gira, então vale o pior caso)
+        const float alcX = std::max(std::fabs(ap.bbox_min.x), std::fabs(ap.bbox_max.x));
+        const float alcZ = std::max(std::fabs(ap.bbox_min.z), std::fabs(ap.bbox_max.z));
+        const float raioMaca = std::max(1.0f, std::hypot(alcX, alcZ) * sistemaMacas.escala * 1.15f);
+
+        static bool pontosProntos = false; // so a 1a chamada paga o custo; os reinicios so sorteiam
+        if (!pontosProntos)
+        {
+            PrecalcularPontos(raioMaca, sistemaKits.formas.empty() ? 0.0f : sistemaKits.raio);
+            pontosProntos = true;
+        }
+
+        std::vector<glm::vec3> evitar = {mochila.pos};
+        for (const Backpack &b : mochilasExtras)
+            evitar.push_back(b.pos);
+
+        std::mt19937 rng(std::random_device{}());
+        std::uniform_real_distribution<float> ang(0.0f, 6.2831853f);
+
+        sistemaMacas.macas.clear();
+        const int totalProps = (int)(g_Rocks.size() + g_Boxes.size());
+        for (int prop = 0; prop < totalProps; ++prop)
+        {
+            if (prop >= (int)g_Rocks.size() && g_Boxes[prop - g_Rocks.size()].type == COLLIDER_ONLY)
+                continue;
+
+            if (std::uniform_real_distribution<float>(0.0f, 1.0f)(rng) > CHANCE_MACA)
+                continue; // este prop fica sem maçã (sorteio)
+
+            glm::vec3 p;
+            if (!SortearDoCache(g_PontosMaca[prop], rng, evitar, 2.0f, p))
+            {
+                continue;
+            }
+            sistemaMacas.adicionar(glm::vec3(p.x, p.y + chaoMaca, p.z), ang(rng));
+        }
+    }
+
+    // ---- Kits de primeiros socorros espalhados pelo mapa (cada um num prop diferente) ----
+    if (!sistemaKits.formas.empty())
+    {
+        const int NUM_KITS = 8;            // quantidade de kits no mapa
+        const float ALTURA_MIN_KIT = 3.0f; // qualquer prop acima do chão base serve
+
+        std::vector<glm::vec3> evitarKit = {mochila.pos};
+        for (const Backpack &b : mochilasExtras)
+            evitarKit.push_back(b.pos);
+        for (const ItemMundo &m : sistemaMacas.macas)
+            evitarKit.push_back(m.pos);
+
+        std::mt19937 rngKit(std::random_device{}());
+        std::uniform_real_distribution<float> angKit(0.0f, 6.2831853f);
+
+        std::vector<int> propsKit;
+        const int totalPropsKit = (int)(g_Rocks.size() + g_Boxes.size());
+        for (int prop = 0; prop < totalPropsKit; ++prop)
+        {
+            if (prop >= (int)g_Rocks.size() && g_Boxes[prop - g_Rocks.size()].type == COLLIDER_ONLY)
+                continue;
+            propsKit.push_back(prop);
+        }
+        std::shuffle(propsKit.begin(), propsKit.end(), rngKit);
+
+        sistemaKits.kits.clear();
+        for (int prop : propsKit)
+        {
+            if ((int)sistemaKits.kits.size() >= NUM_KITS)
+                break;
+            glm::vec3 p;
+            if (!SortearDoCache(g_PontosKit[prop], rngKit, evitarKit, 3.0f, p))
+                continue;
+            sistemaKits.adicionar(p, angKit(rngKit));
+            evitarKit.push_back(p);
+        }
+    }
+}
+
+// ====================== Estados do jogo ======================
+static void ReiniciarJogo()
+{
+    const double t0 = glfwGetTime();
+    player = Player(0.55f, 0.0f, -225.0f); // mesmo ponto inicial da declaracao de "player"
+    vida = Health();
+    maos = HandItens();
+    menuMochila = MenuMochila();
+    g_CameraTheta = 0.0f;
+    g_CameraPhi = 0.0f;
+    g_MsgTempo = 0.0f;
+    g_TempoMorte = 0.0f;
+    g_QuedaParaFrente = false;
+    hudVida.reiniciar();
+    PopularItensDoMundo();
+    fprintf(stderr, "ReiniciarJogo: %.0f ms\n", (glfwGetTime() - t0) * 1000.0);
+}
+
+static void DefinirEstado(GLFWwindow *window, EstadoJogo novo)
+{
+    g_Estado = novo;
+    // Jogando: cursor preso (camera). Menus: cursor livre para clicar nos botoes.
+    glfwSetInputMode(window, GLFW_CURSOR, novo == EstadoJogo::Jogando ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    g_ResetMouse = true;
+    g_LeftMouseButtonPressed = g_RightMouseButtonPressed = g_MiddleMouseButtonPressed = false;
+    gameUI.limparSelecao();
+}
+
+static void IniciarMorte(GLFWwindow *window)
+{
+    // a maior das tres faixas bloqueadas e a "causa"
+    const char *causa = "dano";
+    float m = vida.penalidadeDano;
+    if (vida.penalidadeFome > m)
+    {
+        m = vida.penalidadeFome;
+        causa = "fome";
+    }
+    if (vida.penalidadePeso > m)
+        causa = "peso excessivo";
+    g_CausaMorte = std::string("Maior causa: ") + causa;
+
+    g_QuedaParaFrente = (mochila.estado == Backpack::Estado::Equipped); // com mochila nas costas, cai de bruços
+    g_TempoMorte = 0.0f;
+    menuMochila.fechar();
+    player.escalando = false; // processaInput nao roda mais: solta a parede para ele cair
+    player.impulsoX = 0.0f;
+    player.impulsoZ = 0.0f;
+    DefinirEstado(window, EstadoJogo::Morto);
+}
+
+static MenuUI *MenuAtual() { return gameUI.menuDe(g_Estado); }
+
+static bool MenuVisivel()
+{
+    if (g_Estado == EstadoJogo::Morto)
+        return g_TempoMorte >= TEMPO_MENU_MORTE;
+    return MenuAtual() != nullptr;
+}
+
+static void ExecutarAcaoUI(GLFWwindow *window, AcaoUI acao)
+{
+    switch (acao)
+    {
+    case AcaoUI::NovoJogo:
+        ReiniciarJogo();
+        DefinirEstado(window, EstadoJogo::Jogando);
+        break;
+    case AcaoUI::Continuar:
+        DefinirEstado(window, EstadoJogo::Jogando);
+        break;
+    case AcaoUI::TelaInicial:
+        ReiniciarJogo(); // o fundo do menu mostra o jogo "zerado"
+        DefinirEstado(window, EstadoJogo::MenuInicial);
+        break;
+    case AcaoUI::Sair:
+        glfwSetWindowShouldClose(window, GLFW_TRUE);
+        break;
+    default:
+        break;
+    }
+}
+
+// ESC: abre/fecha a pausa (se a roda da mochila estiver aberta, so fecha a roda)
+static void TratarEsc(GLFWwindow *window)
+{
+    if (g_Estado == EstadoJogo::Jogando)
+    {
+        if (menuMochila.aberto)
+            menuMochila.fechar();
+        else
+            DefinirEstado(window, EstadoJogo::Pausado);
+    }
+    else if (g_Estado == EstadoJogo::Pausado)
+        DefinirEstado(window, EstadoJogo::Jogando);
+}
+
+// Teclado nos menus: W/S/A/D/setas navegam, Enter confirma
+static void TeclaMenu(GLFWwindow *window, int key, int action)
+{
+    if (action == GLFW_RELEASE || !MenuVisivel())
+        return;
+    MenuUI *m = MenuAtual();
+    if (key == GLFW_KEY_W || key == GLFW_KEY_UP || key == GLFW_KEY_A || key == GLFW_KEY_LEFT)
+        m->mover(-1);
+    else if (key == GLFW_KEY_S || key == GLFW_KEY_DOWN || key == GLFW_KEY_D || key == GLFW_KEY_RIGHT)
+        m->mover(+1);
+    else if (action == GLFW_PRESS && (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER))
+        ExecutarAcaoUI(window, m->acaoSelecionada());
+}
+
 int main(int argc, char *argv[])
 {
     // Inicializamos a biblioteca GLFW, utilizada para criar uma janela do
@@ -853,9 +1136,6 @@ int main(int argc, char *argv[])
     // APLICA FULLSCREEN NA TELA
     GLFWwindow *window = glfwCreateWindow(mode->width, mode->height, "INF01047 - 586981 - Lucas Klein", monitor, NULL);
 
-    // ESCONDE O CURSOR DO MOUSE E PRENDE ELE DENTRO DA JANELA DO JOGO
-    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-
     if (!window)
     {
         glfwTerminate();
@@ -872,6 +1152,9 @@ int main(int argc, char *argv[])
     glfwSetCursorPosCallback(window, CursorPosCallback);
     // ... ou rolar a "rodinha" do mouse.
     glfwSetScrollCallback(window, ScrollCallback);
+
+    // O jogo abre no menu inicial (cursor livre). O cursor so e preso quando o estado vira Jogando.
+    DefinirEstado(window, EstadoJogo::MenuInicial);
 
     // Indicamos que as chamadas OpenGL deverão renderizar nesta janela
     glfwMakeContextCurrent(window);
@@ -1008,103 +1291,8 @@ int main(int argc, char *argv[])
                            {1.8f * pm.scale, 0.85f * g_PalmHeight[pm.mesh] * pm.scale, 1.8f * pm.scale},
                            COLLIDER_ONLY});
 
-    // ---- 3 mochilas no mapa, todas sobre props (caixas altas), nunca no chão base ----
-    {
-        // (x, z) do centro de cada caixa escolhida; o y vem da superfície mais alta ali.
-        const glm::vec2 spotsMochila[3] = {{-0.3f, -140.0f}, {-31.0f, 43.0f}, {36.0f, 64.0f}};
-        mochilasExtras.clear();
-        for (int i = 0; i < 3; ++i)
-        {
-            SuperficieHit h = SuperficieMaisAlta(spotsMochila[i].x, spotsMochila[i].y);
-            if (!h.ok)
-                fprintf(stderr, "AVISO: sem superficie na mochila %d (%.1f, %.1f)\n", i, spotsMochila[i].x, spotsMochila[i].y);
-            glm::vec3 p(spotsMochila[i].x, h.ok ? h.y : 20.0f, spotsMochila[i].y);
-            if (i == 0)
-                mochila.colocarNoChao(p);
-            else
-            {
-                Backpack extra;
-                extra.colocarNoChao(p);
-                mochilasExtras.push_back(extra);
-            }
-        }
-    }
-
-    // ---- Uma maçã sobre cada prop de terreno (rochas e caixas), em alturas diferentes ----
-    {
-        const float chaoMaca = -g_VirtualScene["apple_whole"].bbox_min.y * sistemaMacas.escala;
-        const float CHANCE_MACA = 0.65f; // chance de cada prop receber maçã (1.0 = todos)
-        const float ALTURA_MIN = 12.0f;  // só props altos ganham maçã (nada perto do chão base)
-        // raio livre exigido ao redor da maçã (meia-largura do modelo + folga); mínimo de 1 m
-        const SceneObject &ap = g_VirtualScene["apple_whole"];
-        // alcance máximo do modelo a partir da origem (a maçã gira, então vale o pior caso)
-        const float alcX = std::max(std::fabs(ap.bbox_min.x), std::fabs(ap.bbox_max.x));
-        const float alcZ = std::max(std::fabs(ap.bbox_min.z), std::fabs(ap.bbox_max.z));
-        const float raioMaca = std::max(1.0f, std::hypot(alcX, alcZ) * sistemaMacas.escala * 1.15f);
-
-        std::vector<glm::vec3> evitar = {mochila.pos};
-        for (const Backpack &b : mochilasExtras)
-            evitar.push_back(b.pos);
-
-        std::mt19937 rng(std::random_device{}());
-        std::uniform_real_distribution<float> ang(0.0f, 6.2831853f);
-
-        sistemaMacas.macas.clear();
-        const int totalProps = (int)(g_Rocks.size() + g_Boxes.size());
-        for (int prop = 0; prop < totalProps; ++prop)
-        {
-            if (prop >= (int)g_Rocks.size() && g_Boxes[prop - g_Rocks.size()].type == COLLIDER_ONLY)
-                continue;
-
-            if (std::uniform_real_distribution<float>(0.0f, 1.0f)(rng) > CHANCE_MACA)
-                continue; // este prop fica sem maçã (sorteio)
-
-            glm::vec3 p;
-            if (!EscolherPontoNoProp(prop, rng, evitar, 2.0f, ALTURA_MIN, raioMaca, p))
-            {
-                continue;
-            }
-            sistemaMacas.adicionar(glm::vec3(p.x, p.y + chaoMaca, p.z), ang(rng));
-        }
-    }
-
-    // ---- Kits de primeiros socorros espalhados pelo mapa (cada um num prop diferente) ----
-    if (!sistemaKits.formas.empty())
-    {
-        const int NUM_KITS = 8;            // quantidade de kits no mapa
-        const float ALTURA_MIN_KIT = 3.0f; // qualquer prop acima do chão base serve
-
-        std::vector<glm::vec3> evitarKit = {mochila.pos};
-        for (const Backpack &b : mochilasExtras)
-            evitarKit.push_back(b.pos);
-        for (const ItemMundo &m : sistemaMacas.macas)
-            evitarKit.push_back(m.pos);
-
-        std::mt19937 rngKit(std::random_device{}());
-        std::uniform_real_distribution<float> angKit(0.0f, 6.2831853f);
-
-        std::vector<int> propsKit;
-        const int totalPropsKit = (int)(g_Rocks.size() + g_Boxes.size());
-        for (int prop = 0; prop < totalPropsKit; ++prop)
-        {
-            if (prop >= (int)g_Rocks.size() && g_Boxes[prop - g_Rocks.size()].type == COLLIDER_ONLY)
-                continue;
-            propsKit.push_back(prop);
-        }
-        std::shuffle(propsKit.begin(), propsKit.end(), rngKit);
-
-        sistemaKits.kits.clear();
-        for (int prop : propsKit)
-        {
-            if ((int)sistemaKits.kits.size() >= NUM_KITS)
-                break;
-            glm::vec3 p;
-            if (!EscolherPontoNoProp(prop, rngKit, evitarKit, 3.0f, ALTURA_MIN_KIT, sistemaKits.raio, p))
-                continue;
-            sistemaKits.adicionar(p, angKit(rngKit));
-            evitarKit.push_back(p);
-        }
-    }
+    // Mochilas, macas e kits (veja PopularItensDoMundo)
+    PopularItensDoMundo();
 
     if (argc > 1)
     {
@@ -1117,6 +1305,8 @@ int main(int argc, char *argv[])
 
     // Inicializamos o HUD de vida/estamina (shader próprio, ver hud_vida.h).
     hudVida.init();
+    hudItens.carregarSprites(hudVida); // sprites da maca e do kit nos slots
+    gameUI.carregarFundo(hudVida);     // imagem de fundo do menu inicial (data/menuinicial.png)
 
     // Habilitamos o Z-buffer. Veja slides 104-116 do documento Aula_09_Projecoes.pdf.
     glEnable(GL_DEPTH_TEST);
@@ -1139,55 +1329,90 @@ int main(int argc, char *argv[])
         if (g_MsgTempo > 0.0f)
             g_MsgTempo -= deltaT;
 
-        // Com a roda da mochila aberta o personagem fica parado
-        if (!menuMochila.aberto)
-            player.processaInput(window, g_CameraTheta, g_CameraPhi, deltaT, vida);
+        // Menu inicial e pausa congelam o mundo. Na morte so a fisica roda (o corpo cai no chao).
+        const bool jogando = (g_Estado == EstadoJogo::Jogando);
+        const bool morto = (g_Estado == EstadoJogo::Morto);
 
-        player.atualizarFisica(deltaT);
-        player.atualizarTropeco(deltaT); // rola/desliza com o momentum da queda
-
-        vento.atualizar(deltaT);
-
-        player.aplicarVento(vento.dirX * vento.forca, vento.dirZ * vento.forca, deltaT);
-
-        TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
-
-        // posição antes das colisões: a diferença depois é o "empurrão" da parede (usado p/ quicar)
-        const float antesX = player.posX, antesZ = player.posZ;
-
-        bool naCaixa = ResolvePlayerBoxCollisions(player, 0.9f, 4.9f);
-        bool naRocha = ResolvePlayerRockCollisions(player, 0.9f, 4.9f);
-        naCaixa = naCaixa || naRocha;
-
-        player.reagirAColisao(player.posX - antesX, player.posZ - antesZ, vida);
-
-        UpdatePlayerClimbState(player, 0.9f, 4.9f);
-
-        if (naCaixa)
+        if (jogando || morto)
         {
-            player.velocidadeY = 0.0f;
-            player.impulsoX = 0.0f;
-            player.impulsoZ = 0.0f;
-            player.isNoChao = true;
+            // Com a roda da mochila aberta o personagem fica parado
+            if (jogando && !menuMochila.aberto)
+                player.processaInput(window, g_CameraTheta, g_CameraPhi, deltaT, vida);
+            if (morto)
+                player.escalando = false;
+
+            player.atualizarFisica(deltaT);
+            player.atualizarTropeco(deltaT); // rola/desliza com o momentum da queda
+
+            if (jogando)
+            {
+                vento.atualizar(deltaT);
+                player.aplicarVento(vento.dirX * vento.forca, vento.dirZ * vento.forca, deltaT);
+            }
+
+            if (!morto)
+                TryMantleOnTopOfBoxes(player, 0.9f, 4.9f);
+
+            // posição antes das colisões: a diferença depois é o "empurrão" da parede (usado p/ quicar)
+            const float antesX = player.posX, antesZ = player.posZ;
+
+            bool naCaixa = ResolvePlayerBoxCollisions(player, 0.9f, 4.9f);
+            bool naRocha = ResolvePlayerRockCollisions(player, 0.9f, 4.9f);
+            naCaixa = naCaixa || naRocha;
+
+            player.reagirAColisao(player.posX - antesX, player.posZ - antesZ, vida);
+
+            UpdatePlayerClimbState(player, 0.9f, 4.9f);
+
+            if (naCaixa)
+            {
+                player.velocidadeY = 0.0f;
+                player.impulsoX = 0.0f;
+                player.impulsoZ = 0.0f;
+                player.isNoChao = true;
+            }
+            else if (player.posY > player.alturaChao)
+            {
+                player.iniciarQueda(); // cai mantendo o momento quando cair da borda do bloco
+            }
+
+            // Detecta aterrissagem: aplica dano pela altura da queda e inicia o tropeço se for forte
+            player.anguloOlhar = g_CameraTheta; // direção "para frente" usada no arremesso de queda alta
+            float danoQueda = player.atualizarQueda(deltaT, vida);
+            if (danoQueda > 0.0f)
+                MostrarMensagem("Queda de " + std::to_string((int)(player.ultimaAlturaQueda + 0.5f)) +
+                                " m: -" + std::to_string((int)(danoQueda + 0.5f)) + " de vida");
+
+            // VIDA: o peso reduz a vida máxima (Health::pontosPorKg por kg).
+            // PESO: mãos (mão direita + slots 1 e 2) sempre contam; a mochila (peso base + itens) só vestida.
+            float pesoCarregado = maos.pesoTotal();
+            if (mochila.estado == Backpack::Estado::Equipped)
+                pesoCarregado += mochila.pesoTotal();
+            if (jogando) // morto: a barra fica congelada
+                vida.atualizar(deltaT, pesoCarregado);
         }
-        else if (player.posY > player.alturaChao)
+
+        // Vida totalmente bloqueada (dano + fome + peso): morreu
+        if (jogando && vida.morto())
+            IniciarMorte(window);
+        if (g_Estado == EstadoJogo::Morto)
+            g_TempoMorte += deltaT;
+        const bool modoMorte = (g_Estado == EstadoJogo::Morto);
+
+        // Menu inicial: nada de terreno nem personagem, so a imagem de fundo e os botoes.
+        // (pula sombras, cenario e agua; tambem deixa o menu bem mais leve)
+        if (g_Estado == EstadoJogo::MenuInicial)
         {
-            player.iniciarQueda(); // cai mantendo o momento quando cair da borda do bloco
+            int fw, fh;
+            glfwGetFramebufferSize(window, &fw, &fh);
+            glViewport(0, 0, fw, fh);
+            glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            gameUI.desenhar(window, hudVida, g_Estado, g_TempoMorte, g_CausaMorte);
+            glfwSwapBuffers(window);
+            glfwPollEvents();
+            continue;
         }
-
-        // Detecta aterrissagem: aplica dano pela altura da queda e inicia o tropeço se for forte
-        player.anguloOlhar = g_CameraTheta; // direção "para frente" usada no arremesso de queda alta
-        float danoQueda = player.atualizarQueda(deltaT, vida);
-        if (danoQueda > 0.0f)
-            MostrarMensagem("Queda de " + std::to_string((int)(player.ultimaAlturaQueda + 0.5f)) +
-                            " m: -" + std::to_string((int)(danoQueda + 0.5f)) + " de vida");
-
-        // VIDA: o peso reduz a vida máxima (Health::pontosPorKg por kg).
-        // PESO: mãos (mão direita + slots 1 e 2) sempre contam; a mochila (peso base + itens) só vestida.
-        float pesoCarregado = maos.pesoTotal();
-        if (mochila.estado == Backpack::Estado::Equipped)
-            pesoCarregado += mochila.pesoTotal();
-        vida.atualizar(deltaT, pesoCarregado);
 
         // Rotação da cambalhota (fórmula de Rodrigues, eixo horizontal). Identidade se não está girando.
         // Usada no corpo (3ª pessoa) e na câmera/mãos (1ª pessoa).
@@ -1240,10 +1465,53 @@ int main(int argc, char *argv[])
         // com pivô no centro do corpo
         glm::mat4 giroCorpo = Matrix_Translate(0.0f, CENTRO_CORPO, 0.0f) * giroR * Matrix_Translate(0.0f, -CENTRO_CORPO, 0.0f);
 
+        // Morte: o corpo tomba com o pivo nos pes e fica deitado no chao
+        glm::mat4 quedaMorte(1.0f);
+        if (modoMorte)
+        {
+            float tq = std::min(1.0f, g_TempoMorte / TEMPO_QUEDA_MORTE);
+            tq = tq * tq * (3.0f - 2.0f * tq); // suaviza (comeca e termina devagar)
+            quedaMorte = Matrix_Translate(0.0f, ALTURA_DEITADO * tq, 0.0f) *
+                         Matrix_Rotate_X((g_QuedaParaFrente ? 1.5708f : -1.5708f) * tq);
+        }
+
         glm::mat4 model_personagem =
             Matrix_Translate(player.posX, player.posY, player.posZ) *
             giroCorpo *
-            Matrix_Rotate_Y(anguloCorpo);
+            Matrix_Rotate_Y(anguloCorpo) *
+            quedaMorte;
+
+        // Camera da morte: sobe e passa a olhar para baixo, para o corpo no chao
+        if (modoMorte)
+        {
+            auto lerp3 = [](const glm::vec3 &a, const glm::vec3 &b, float k)
+            { return a + (b - a) * k; };
+
+            float tc = std::min(1.0f, g_TempoMorte / 2.5f);
+            tc = tc * tc * (3.0f - 2.0f * tc);
+
+            glm::vec3 centro = glm::vec3(model_personagem * glm::vec4(0.0f, CENTRO_CORPO, 0.0f, 1.0f));
+            float alt = 10.0f;
+            glm::vec3 alvo = centro + glm::vec3(0.0f, alt, 0.0f);
+            while (alt > 2.5f && CameraPointInsideSolid(alvo, 0.3f)) // teto de rocha: aproxima
+            {
+                alt -= 0.5f;
+                alvo.y = centro.y + alt;
+            }
+
+            // topo da tela = lado da cabeca; gira bem devagar em volta do corpo
+            float angCabeca = anguloCorpo + (g_QuedaParaFrente ? 0.0f : 3.14159265f) + g_TempoMorte * 0.12f;
+            glm::vec3 cabeca(sinf(angCabeca), 0.0f, cosf(angCabeca));
+
+            glm::vec3 olho = lerp3(glm::vec3(camera.position_c), alvo, tc);
+            glm::vec3 dir = glm::normalize(lerp3(glm::normalize(glm::vec3(camera.view_vector)), glm::vec3(0.0f, -1.0f, 0.0f), tc));
+            glm::vec3 cima = glm::normalize(lerp3(glm::vec3(0.0f, 1.0f, 0.0f), cabeca, tc));
+
+            camera.position_c = glm::vec4(olho, 1.0f);
+            camera.view_vector = glm::vec4(dir, 0.0f);
+            camera.up_vector = glm::vec4(cima, 0.0f);
+            view = Matrix_Camera_View(camera.position_c, camera.view_vector, camera.up_vector);
+        }
 
         // PASSO 1: mapa de sombra (câmera ortográfica no Sol)
         glm::mat4 lightVP;
@@ -1345,7 +1613,7 @@ int main(int argc, char *argv[])
 
         glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model_personagem));
 
-        if (!camera.isPrimeiraPessoa)
+        if (!camera.isPrimeiraPessoa || modoMorte)
         {
             glUniform1i(g_object_id_uniform, CHARACTER_BODY);
             DrawVirtualObject("the_peakchar_body");
@@ -1451,7 +1719,7 @@ int main(int argc, char *argv[])
             glm::mat4 modelMochila;
             if (mochila.estado == Backpack::Estado::Ground)
                 modelMochila = mochila.modeloNoChao();
-            else if (!camera.isPrimeiraPessoa)
+            else if (!camera.isPrimeiraPessoa || modoMorte)
                 modelMochila = mochila.modeloEquipada(model_personagem);
             else
                 desenhaMochila = false;
@@ -1502,33 +1770,39 @@ int main(int argc, char *argv[])
 
         DrawWindStreaks(vento, player);
 
-        TextRendering_ShowFramesPerSecond(window);
-        hudVida.desenhar(window, vida, deltaT);
-        std::string dica;
-        if (!menuMochila.aberto && !maos.segurandoLivre())
+        if (g_Estado == EstadoJogo::Jogando)
         {
-            int idxDica;
-            int alvoDica = AlvoMirado(idxDica);
-            if (alvoDica == 1)
-                dica = "[F] Pegar Maca";
-            else if (alvoDica == 2)
-                dica = "[F] Pegar Kit de Socorro";
+            TextRendering_ShowFramesPerSecond(window);
+            hudVida.desenhar(window, vida, deltaT);
+            std::string dica;
+            if (!menuMochila.aberto && !maos.segurandoLivre())
+            {
+                int idxDica;
+                int alvoDica = AlvoMirado(idxDica);
+                if (alvoDica == 1)
+                    dica = "[F] Pegar Maca";
+                else if (alvoDica == 2)
+                    dica = "[F] Pegar Kit de Socorro";
+            }
+            hudItens.desenhar(window, hudVida, maos, mochila, menuMochila, dica,
+                              g_MsgTempo > 0.0f ? g_MsgHud : std::string());
+
+            // Coordenadas atuais do personagem temporario
+            std::string coordenadas =
+                "X: " + std::to_string(player.posX) +
+                " | Y: " + std::to_string(player.posY) +
+                " | Z: " + std::to_string(player.posZ);
+
+            TextRendering_PrintString(window, coordenadas, -0.95f, 0.75f, 1.0f);
+
+            if (vento.forca > 0.05f)
+                TextRendering_PrintString(window, "VENTO FORTE!", -0.15f, 0.85f, 1.5f);
+            else if (!vento.ativo && vento.intervalo - vento.espera < 5.0f)
+                TextRendering_PrintString(window, "Vento se aproximando...", -0.25f, 0.85f, 1.0f);
         }
-        hudItens.desenhar(window, hudVida, maos, mochila, menuMochila, dica,
-                          g_MsgTempo > 0.0f ? g_MsgHud : std::string());
 
-        // Coordenadas atuais do personagem temporario
-        std::string coordenadas =
-            "X: " + std::to_string(player.posX) +
-            " | Y: " + std::to_string(player.posY) +
-            " | Z: " + std::to_string(player.posZ);
-
-        TextRendering_PrintString(window, coordenadas, -0.95f, 0.75f, 1.0f);
-
-        if (vento.forca > 0.05f)
-            TextRendering_PrintString(window, "VENTO FORTE!", -0.15f, 0.85f, 1.5f);
-        else if (!vento.ativo && vento.intervalo - vento.espera < 5.0f)
-            TextRendering_PrintString(window, "Vento se aproximando...", -0.25f, 0.85f, 1.0f);
+        // Menu inicial / pausa / tela de morte (por cima de tudo)
+        gameUI.desenhar(window, hudVida, g_Estado, g_TempoMorte, g_CausaMorte);
 
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -3351,6 +3625,31 @@ double g_LastCursorPosX, g_LastCursorPosY;
 
 void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods)
 {
+    // Menus: o clique vale ao SOLTAR o botao, sobre o mesmo botao em que foi apertado
+    if (g_Estado != EstadoJogo::Jogando)
+    {
+        if (button == GLFW_MOUSE_BUTTON_LEFT && MenuVisivel())
+        {
+            MenuUI *m = MenuAtual();
+            double mx, my;
+            glfwGetCursorPos(window, &mx, &my);
+            int h = m->sobMouse(window, mx, my);
+            if (action == GLFW_PRESS)
+                m->pressionado = h;
+            else if (action == GLFW_RELEASE)
+            {
+                int apertado = m->pressionado;
+                m->pressionado = -1;
+                if (h >= 0 && h == apertado)
+                {
+                    m->selecionado = h;
+                    ExecutarAcaoUI(window, m->acaoSelecionada());
+                }
+            }
+        }
+        return;
+    }
+
     // Roda da mochila aberta: clique esquerdo confirma o slot escolhido
     if (menuMochila.aberto && button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS)
     {
@@ -3396,19 +3695,31 @@ void MouseButtonCallback(GLFWwindow *window, int button, int action, int mods)
 
 void CursorPosCallback(GLFWwindow *window, double xpos, double ypos)
 {
-    static bool first = true;
     static double lastX = 0.0, lastY = 0.0;
-    if (first)
+    if (g_ResetMouse) // primeiro evento apos trocar de estado: sem "pulo" de camera
     {
         lastX = xpos;
         lastY = ypos;
-        first = false;
+        g_ResetMouse = false;
     }
 
     float dx = xpos - lastX;
     float dy = ypos - lastY;
     lastX = xpos;
     lastY = ypos;
+
+    // Menus: o cursor e livre e so serve para apontar para os botoes
+    if (g_Estado != EstadoJogo::Jogando)
+    {
+        if (MenuVisivel())
+        {
+            MenuUI *m = MenuAtual();
+            int h = m->sobMouse(window, xpos, ypos);
+            if (h >= 0)
+                m->selecionado = h;
+        }
+        return;
+    }
 
     if (menuMochila.aberto)
     {
@@ -3724,8 +4035,19 @@ void KeyCallback(GLFWwindow *window, int key, int scancode, int action, int mod)
     Correcao_KeyCallback(key, action, mod);
     // =======================
 
+    // ESC agora pausa / retoma (sair do jogo fica nos menus)
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
-        glfwSetWindowShouldClose(window, GL_TRUE);
+    {
+        TratarEsc(window);
+        return;
+    }
+
+    // Fora do jogo (menu inicial, pausa, morte) o teclado so navega nos menus
+    if (g_Estado != EstadoJogo::Jogando)
+    {
+        TeclaMenu(window, key, action);
+        return;
+    }
 
     float delta = 3.141592 / 16;
 
