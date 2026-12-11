@@ -9,9 +9,24 @@ CONTRIBUIÇÔES :
 
 André : Principal responsável por definir o cenário do jogo, como a modelagem de rochas, caixas, palmeiras, o mar e a iluminação. Além disso, também foi o responsável por adicionar a textura desses objetos e por adicionar um sistema de colisão entre o personagem e as rochas/caixas. 
 
-
 IA :
+
 A dupla fez o uso do Claude para a síntese de códigos responsáveis por realizar cálculos complexos matemáticos de transformações geométricas e de checagem de colisões. Além disso a IA também ajudou para definir a posição dos vértices dos modelos de rochas ou objetos com geometrias complexas. A IA foi útil em realizar trabalhos mecânicos e puramente matemáticos, porém não foi útil no posicionamento dos objetos pelo espaço virtual e na definição de alguns modelos de iluminação ou textura. 
+
+ATALHOS DO TECLADO:
+
+W/A/S/D - Movimentos para a frente, esquerda, trás e direita relativo à câmera
+Shift esquerdo - Corre no chão enquanto tem estamina
+Espaço - Pula
+Shift esquerdo (no ar) - Dash no ar
+Segurar botão esquerdo do mouse - Escalada
+Botão direito do mouse - Consome o item
+F - Pega um item do chão
+G - Solta um item da mão ou mochila, caso a mão esteja vazia
+C- Alterna entre primeira e terceira pessoa
+ESC - Pausa e retoma
+
+
 
 
 
