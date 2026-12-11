@@ -1,0 +1,23 @@
+{
+"titulo_trabalho": "PEAK",
+"git_hash_commit_final": "a5fb4b1db09a02c8e27fed4d611d6ad8e5c74cdc",
+"url_github": "https://github.com/klein1108/PEAK",
+"local_do_video": "https://youtu.be/identificador-do-video",
+"periodo_letivo": "2026/2",
+"integrantes": [
+  {
+    "nome": "Lucas Rossi Klein",
+    "cartao_ufrgs": "00586981",
+    "turma": "A",
+    "nome_de_usuario_no_github": "klein1108",
+    "email": "lucas.klein@inf.ufrgs.br"
+  },
+  {
+    "nome": "Nome do Segundo Integrante",
+    "cartao_ufrgs": "00987654",
+    "turma": "A",
+    "nome_de_usuario_no_github": "andretorquato443",
+    "email": "segundo.integrante@ufrgs.br"
+  }
+]
+}

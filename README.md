@@ -1,33 +1,41 @@
 # Computação Gráfica e Visualização I (INF01047) - INF/UFRGS
 
+DESCRIÇÂO:
 
-DESCRIÇÂO :
+O projeto consiste no desenvolvimento de um jogo 3D inspirado em PEAK, utilizando C++ e OpenGL. O jogador controla um personagem, podendo alternar entre a visão em primeira e terceira pessoa, podendo andar, correr, pular, escalar e realizar um impulso durante o salto. O objetivo do jogo é alcançar o topo da montanha, utilizando os recursos encontrados pelo caminho para administrar a capacidade de escalada do personagem.
 
-Esse projeto representa um jogo 3D de escalada baseado em PEAK, feito em C++ com OpenGL, GLFW e GLAD. O jogador controla um personagem em primeira pessoa ou em terceira pessoa. O persongem controlado é capaz de correr, pular, escalar, dar um impulso no ar e andar. O objetivo principal do jogo é chegar até o topo da montanha, usando os recursos espalhados pelo mapa como meios para gerenciar a sua capacidade de escalada. O cenário e objetos são compostos por malhas carregadas de arquivos OBJ (personagem, mãos, mochila, consumíveis) ou são geradas por código de maneira procedural (rochas e caixas), cujas malhas são instanciadas pelo ambiente virtual, que,  após passarem por transformações de matrizes de modelagem, se tornam as grandes paredes ou estruturas que formam o a principal parte do cenário do jogo. A iluminação usa o modelo de Blinn-Phong com o Sol como luz direcional e sombras por shadow mapping. Os materiais usam texturas mapeadas por projeção triplanar em coordenadas de mundo, para não esticar ou ter deformidades na projeção da textura, e o céu com nuvens é realizado de forma procedural no código. Por fim, as rajadas de vento a cada 50 segundos têm intensidade controlada por uma curva de Bezier e direção aleatória. Elas empurram o personagem no chão, no ar e na parede e têm intensidade e direção controladas por  polinômios da curva de Bezier, com 4 pontos de controle. 
+Para a iluminação, foi utilizado o modelo de Blinn-Phong, com o Sol representado por uma fonte de luz direcional. A curva de Bézier foi implementada como o elemento do vento que o ocorre de tempo em tempo.
+As funcionalidades extras foram a HUD, utilizando de imagens e manipulação de formas e desenhos para gerar a barra de estamina e a interface da mochila, e também as sprites de itens que também acrescentaram ao resultado final da interface, podendo identificar os objetos coletados.
 
-CONTRIBUIÇÔES :
 
-André : Principal responsável por definir o cenário do jogo, como a modelagem de rochas, caixas, palmeiras, o mar e a iluminação. Além disso, também foi o responsável por adicionar a textura desses objetos e por adicionar um sistema de colisão entre o personagem e as rochas/caixas. 
 
-IA :
+CONTRIBUIÇÕES:
 
-A dupla fez o uso do Claude para a síntese de códigos responsáveis por realizar cálculos complexos matemáticos de transformações geométricas e de checagem de colisões. Além disso a IA também ajudou para definir a posição dos vértices dos modelos de rochas ou objetos com geometrias complexas. A IA foi útil em realizar trabalhos mecânicos e puramente matemáticos, porém não foi útil no posicionamento dos objetos pelo espaço virtual e na definição de alguns modelos de iluminação ou textura. 
+André: Ficou responsável principalmente pela construção visual do cenário. Desenvolveu os modelos de rochas, caixas e palmeiras, além de trabalhar na criação do mar e na configuração da iluminação. Também realizou a aplicação das texturas nos objetos e implementou o sistema de colisão entre o personagem e as rochas e caixas.
+
+Lucas: Ficou responsável pela parte de movimentação, criação da HUD, implementação de objetos de interação e suas particularidades, além de importações de objetos 3D gratuitos (disponibilizados na internet) e imagens utilizadas nas interfaces e sprites de itens.
+
+IA:
+
+Durante o desenvolvimento, foi utilizado o Claude no auxilio de algumas implementações, sendo mais necessario envolvendo cálculos matemáticos de transformações geométricas e detecção de colisões. Também auxiliou na definição das posições dos vértices de rochas e de outros objetos com geometrias mais complexas. Na parte de HUD foi essencial, simplificando ou fazendo por si algumas das intefaces.
 
 ATALHOS DO TECLADO:
 
-W/A/S/D - Movimentos para a frente, esquerda, trás e direita relativo à câmera
-Shift esquerdo - Corre no chão enquanto tem estamina
-Espaço - Pula
-Shift esquerdo (no ar) - Dash no ar
-Segurar botão esquerdo do mouse - Escalada
-Botão direito do mouse - Consome o item
-F - Pega um item do chão
-G - Solta um item da mão ou mochila, caso a mão esteja vazia
-C- Alterna entre primeira e terceira pessoa
-ESC - Pausa e retoma
+- W/A/S/D: Movimentação para frente, esquerda, trás e direita, considerando a direção da câmera.
+- Shift esquerdo: Corre enquanto estiver no chão e possuir estamina.
+- Espaço: Pula.
+- Shift esquerdo (no ar): Executa um dash.
+- Botão esquerdo do mouse (segurar): Escala.
+- Botão direito do mouse: Consome o item selecionado.
+- F: Pega um item do chão.
+- G: Solta o item que está na mão ou na mochila, caso a mão esteja vazia.
+- C: Alterna entre primeira e terceira pessoa.
+- ESC: Pausa ou retoma o jogo.
+- 1/2: Itens carregados pelo personagem.
+- 3: Mochila carregada pelo personagem.
 
-
-
-
+IMAGENS DO FUNCIONAMENTO DA APLICAÇÃO:
+![alt text](/images/imagem_inicio.png)
+![alt text](/images/imagem_fim.png)
 
 
